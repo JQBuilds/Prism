@@ -303,7 +303,7 @@ private final class RefreshProbe: @unchecked Sendable {
     let summary = PrismCrossDiagnosisSummary(lines: lines, strings: strings)
     #expect(summary.isCompact)
     #expect(summary.details.isEmpty)
-    #expect(summary.compactSummary == "本地正常 · Antigravity 个人版暂无官方源")
+    #expect(summary.compactSummary == "本地网络与官方状态均正常")
     #expect(!summary.compactSummary.contains("官方未报告异常"))
 }
 
@@ -325,7 +325,7 @@ private final class RefreshProbe: @unchecked Sendable {
     #expect(summary.details.first?.explanation.contains("ChatGPT Work") == true)
 }
 
-@Test func crossDiagnosisSummaryExpandsSharedLocalFailureAndAuxiliaryAntigravityImpact() {
+@Test func crossDiagnosisSummaryHidesUnsupportedProvidersEvenWhenTheyReportImpact() {
     let strings = PrismStrings(language: .simplifiedChinese)
     let shared = "多项本地服务访问异常，官方暂未报告故障，建议检查当前网络或代理线路。"
     let lines = [
@@ -340,8 +340,8 @@ private final class RefreshProbe: @unchecked Sendable {
     ]
     let summary = PrismCrossDiagnosisSummary(lines: lines, strings: strings)
     #expect(!summary.isCompact)
-    #expect(summary.details.map(\.service) == [.chatgpt, .claude, .gemini, .antigravity])
-    #expect(summary.details.last?.hasAuxiliaryImpact == true)
+    #expect(summary.details.map(\.service) == [.chatgpt, .claude, .gemini])
+    #expect(summary.details.allSatisfy { !$0.hasAuxiliaryImpact })
     #expect(summary.details.last?.explanation.contains("官方未报告异常") == false)
 }
 

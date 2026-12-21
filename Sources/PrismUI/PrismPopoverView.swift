@@ -59,26 +59,18 @@ struct PrismCrossDiagnosisSummary: Equatable {
     let details: [PrismCrossDiagnosisLine]
 
     init(lines: [PrismCrossDiagnosisLine], strings: PrismStrings) {
-        let ordered = ServiceID.allCases.compactMap { service in
+        let displayedServices = StatusProviderID.independentlyReported.map(\.relatedServiceID)
+        let ordered = displayedServices.compactMap { service in
             lines.first { $0.service == service }
         }
         let anomalies = ordered.filter { !Self.isNormal($0) }
-        if ordered.count == ServiceID.allCases.count, anomalies.isEmpty {
+        if ordered.count == displayedServices.count, anomalies.isEmpty {
             isCompact = true
             details = []
-            if ordered.contains(where: {
-                $0.service == .antigravity && $0.diagnosis == .officialUnknown
-            }) {
-                compactSummary = strings.localized(
-                    "本地正常 · Antigravity 个人版暂无官方源",
-                    "Local healthy · Antigravity personal has no official source"
-                )
-            } else {
-                compactSummary = strings.localized(
-                    "本地网络与官方状态均正常",
-                    "Local network and official status are healthy"
-                )
-            }
+            compactSummary = strings.localized(
+                "本地网络与官方状态均正常",
+                "Local network and official status are healthy"
+            )
         } else {
             isCompact = false
             compactSummary = ""
@@ -90,7 +82,6 @@ struct PrismCrossDiagnosisSummary: Equatable {
         guard !line.hasAuxiliaryImpact else { return false }
         return switch line.diagnosis {
         case .healthy: true
-        case .officialUnknown: line.service == .antigravity
         default: false
         }
     }

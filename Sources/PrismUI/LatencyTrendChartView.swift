@@ -165,7 +165,8 @@ public struct LatencyTrendChartView: View {
     }
 
     public var body: some View {
-        let enabled = ServiceID.allCases.filter(model.settings.enabledServices.contains)
+        let enabled = StatusProviderID.independentlyReported.map(\.relatedServiceID)
+            .filter(model.settings.enabledServices.contains)
         let selection = model.selectedChartService.flatMap { enabled.contains($0) ? $0 : nil }
         let visible = selection.map { [$0] } ?? enabled
         let range = model.selectedTimeRange
