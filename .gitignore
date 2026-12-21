@@ -1,0 +1,14 @@
+.build/
+.swiftpm/
+.DS_Store
+*.xcodeproj
+*.xcworkspace
+backups/
+dist/*.app/
+dist/*.zip
+dist/Prism-*-macOS-arm64.dmg
+dist/SHA256SUMS.txt
+dist/.prism-package*/
+.orchestration/
+*.log
+*.tmp
