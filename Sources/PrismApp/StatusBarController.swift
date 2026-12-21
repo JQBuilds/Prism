@@ -527,6 +527,11 @@ final class StatusBarController: NSObject {
         settings.open()
     }
 
+    func openVisualDemoContextMenu() {
+        guard isVisualDemo else { return }
+        showContextMenu()
+    }
+
     private func showContextMenu() {
         guard let button = item.button else { return }
         isTrackingMenu = true

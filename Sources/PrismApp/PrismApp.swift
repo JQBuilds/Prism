@@ -72,7 +72,14 @@ final class PrismAppDelegate: NSObject, NSApplicationDelegate {
                     PrismOfficialStatusPresentation.updateMenuBar(model, aggregator: aggregator, now: .now)
                     statusBar?.update()
                 }
-                if self.launch.tab == nil && (scenario == .settings || scenario == .menuBarPreview) {
+                if self.launch.demoContextMenu {
+                    for _ in 0..<12 {
+                        if statusBar.isAnchorReady { break }
+                        try? await Task.sleep(for: .milliseconds(25))
+                    }
+                    guard !Task.isCancelled else { return }
+                    statusBar.openVisualDemoContextMenu()
+                } else if self.launch.tab == nil && (scenario == .settings || scenario == .menuBarPreview) {
                     statusBar.openSettings()
                 } else {
                     Self.openDemoPanel(statusBar)
@@ -258,6 +265,8 @@ private struct VisualLaunch {
     let menuBarMode: PrismMenuBarMode?
     let legacyMenuBarMode: MenuBarDisplayMode?
     let allowsParallelLaunch: Bool
+    let demoContextMenu: Bool
+    let demoLanguage: InterfaceLanguagePreference?
 
     init(arguments: [String]) {
         tab = Self.value(after: "--tab", in: arguments).flatMap(PrismMainTab.init)
@@ -266,6 +275,9 @@ private struct VisualLaunch {
         menuBarMode = mode.flatMap(Self.menuBarMode)
         legacyMenuBarMode = mode.flatMap(MenuBarDisplayMode.init)
         let isDemo = arguments.contains("--ui-demo-capture")
+        demoContextMenu = isDemo && arguments.contains("--ui-demo-context-menu")
+        demoLanguage = isDemo ? Self.value(after: "--ui-demo-language", in: arguments)
+            .flatMap(InterfaceLanguagePreference.init) : nil
         allowsParallelLaunch = isDemo || arguments.contains("--allow-multiple-instances")
         demoScenario = isDemo ? Self.value(after: "--ui-demo-capture", in: arguments)
             .flatMap(PrismVisualDemoFactory.Scenario.init) ?? (tab == .serviceStatus ? .serviceStatusNormal : .anomaly) : nil
@@ -274,6 +286,7 @@ private struct VisualLaunch {
     @MainActor
     func apply(to model: PrismUIModel) {
         if let appearance { model.settings.appearancePreference = appearance }
+        if let demoLanguage { model.settings.interfaceLanguage = demoLanguage }
         if let menuBarMode { menuBarMode.apply(to: &model.settings.menuBarConfiguration) }
         else if let legacyMenuBarMode { model.settings.menuBarDisplayMode = legacyMenuBarMode }
         if let tab, model.selectedMainTab != tab {
