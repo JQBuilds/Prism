@@ -120,8 +120,11 @@ public final class PrismStatusBarContentView: NSView {
             else { NSColor.labelColor }
             let line = PrismMenuBarTypography.line(presentation.text, color: color.cgColor)
             let ink = PrismMenuBarTypography.bounds(of: line)
-            let x = frame.maxX - ink.maxX - 0.5
-            let baseline = (frame.midY - ink.midY) * layoutScale
+            let x = frame.maxX - CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) - 0.5
+            var ascent: CGFloat = 0
+            var descent: CGFloat = 0
+            CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+            let baseline = (frame.midY - (ascent - descent) / 2) * layoutScale
             let y = baseline.rounded() / layoutScale
             context.saveGState()
             context.textMatrix = .identity

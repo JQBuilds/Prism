@@ -93,7 +93,7 @@ public enum PrismFloatingPanelLayout {
         let topY = menuBarBottomY(anchorFrame: anchorFrame, visibleFrame: visibleFrame, screenFrame: screenFrame) - topGap
         let availableFromTop = topY - (visibleFrame.minY + bottomInset)
         let screenBudget = min(visibleFrame.height - heightMargin, availableFromTop)
-        return max(minimumHeight, min(PrismPresentation.defaultPopoverMaximumHeight, screenBudget))
+        return max(minimumHeight, screenBudget)
     }
 
     /// Measured content height, clamped to the screen budget.

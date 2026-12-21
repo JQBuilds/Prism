@@ -4,7 +4,7 @@ import PrismServiceStatus
 import PrismUI
 
 enum PrismMenuBarMode: String, CaseIterable {
-    case logoOnly, logoLatency, logoSingleDot, singleDot, multiDot, matrix2x2
+    case logoOnly, logoLatency, logoSingleDot, singleDot, multiDot, matrix2x2, belowLatency
 
     func title(english: Bool) -> String {
         switch self {
@@ -13,6 +13,7 @@ enum PrismMenuBarMode: String, CaseIterable {
         case .logoSingleDot: english ? "Logo + Official status light" : "Logo + 官方状态灯"
         case .singleDot: english ? "Logo + Latency + Single light" : "Logo + 延迟 + 单灯"
         case .multiDot: english ? "Logo + Latency + Row lights" : "Logo + 延迟 + 横排灯"
+        case .belowLatency: english ? "Logo + Latency over Lights" : "标志 + 延迟下方三灯"
         case .matrix2x2: english ? "Logo + Latency + 2×2 matrix" : "Logo + 延迟 + 2×2 矩阵"
         }
     }
@@ -23,6 +24,7 @@ enum PrismMenuBarMode: String, CaseIterable {
         switch self {
         case .multiDot: .multiDot
         case .matrix2x2: .matrix2x2
+        case .belowLatency: .belowLatency
         default: .singleDot
         }
     }
@@ -67,7 +69,7 @@ enum PrismOfficialTargets {
     static func displayedTargets(_ configuration: MenuBarConfiguration) -> [StatusTargetRef] {
         switch configuration.indicatorStyle {
         case .singleDot: singleDotTargets(configuration)
-        case .multiDot: configuration.multiDotTargets
+        case .multiDot, .belowLatency: configuration.multiDotTargets
         case .matrix2x2: configuration.matrixTargets
         }
     }
@@ -138,7 +140,7 @@ enum PrismOfficialStatusPresentation {
         let snapshots = model.providerSnapshots
         let configuration = model.settings.menuBarConfiguration
         let english = model.effectiveLanguage == .english
-        let focused = PrismOfficialTargets.singleDotTargets(configuration)
+        let focused = PrismOfficialTargets.singleDotTargets(configuration).filter { StatusProviderID.independentlyReported.contains($0.providerID) }
         model.menuBarOfficialStatus = aggregate(focused, snapshots: snapshots, aggregator: aggregator, now: now)
         switch configuration.indicatorStyle {
         case .singleDot:
@@ -150,8 +152,8 @@ enum PrismOfficialStatusPresentation {
                     ?? (english ? "Official status" : "官方状态"),
                 health: status.health, freshness: status.freshness, hasInformationalNotice: status.hasInformationalNotice
             )]
-        case .multiDot, .matrix2x2:
-            model.menuBarDotStatuses = PrismOfficialTargets.displayedTargets(configuration).map { target in
+        case .multiDot, .matrix2x2, .belowLatency:
+            model.menuBarDotStatuses = PrismOfficialTargets.displayedTargets(configuration).filter { StatusProviderID.independentlyReported.contains($0.providerID) }.prefix(3).map { target in
                 let status = aggregate([target], snapshots: snapshots, aggregator: aggregator, now: now)
                 return MenuBarIndicatorDotModel(
                     target: target,

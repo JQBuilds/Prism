@@ -63,7 +63,7 @@ private func menuSummary(
                         #expect(layout.width == presentation.width)
                         #expect(layout.width < (presentation.latencyTier == .capped ? 108 : 100))
                         #expect((layout.logoFrame != nil) == logo)
-                        #expect(layout.dotFrames.count == count)
+                        #expect(layout.dotFrames.count == min(count, 3))
                         for dot in layout.dotFrames {
                             #expect((dot.minX * scale).rounded() == dot.minX * scale)
                             #expect(dot.maxX <= layout.width)
@@ -181,10 +181,10 @@ private func menuSummary(
     let configuration = MenuBarConfiguration(indicatorStyle: .matrix2x2)
     let preview = PrismMenuBarLivePreview.presentation(for: configuration, scenario: .normal,
                                                        strings: PrismStrings(language: .simplifiedChinese))
-    #expect(preview.dots.map(\.indicator) == [.solidGreen, .solidGreen, .greenRing, .grayRing])
+    #expect(preview.dots.map(\.indicator) == [.solidGreen, .solidGreen, .greenRing])
     for count in 0...4 {
         let layout = PrismMenuBarLayoutEngine.measure(configuration: configuration, tier: .threeDigits, dotCount: count)
-        #expect(layout.dotFrames.count == max(count, 1))
+        #expect(layout.dotFrames.count == min(max(count, 1), 3))
         #expect(layout.dotFrames.allSatisfy { $0.width == 4 })
         #expect(layout.width == preview.width)
     }

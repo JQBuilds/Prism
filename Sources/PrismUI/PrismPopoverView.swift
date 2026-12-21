@@ -122,7 +122,7 @@ final class HeightReportCoordinator {
     private var lastReportedHeight: CGFloat?
 
     init(
-        maximumTrackedHeight: CGFloat = PrismPresentation.defaultPopoverMaximumHeight + 32,
+        maximumTrackedHeight: CGFloat = .greatestFiniteMagnitude,
         onContentHeightChange: (@MainActor (CGFloat) -> Void)? = nil
     ) {
         self.maximumTrackedHeight = maximumTrackedHeight
@@ -221,6 +221,7 @@ public struct PrismPopoverView: View {
         }
         .preferredColorScheme(PrismPresentation.colorScheme(for: model.settings.appearancePreference))
         .environment(\.prismStrings, PrismStrings(language: model.effectiveLanguage))
+        .environment(\.locale, Locale(identifier: model.effectiveLanguage == .english ? "en" : "zh-Hans"))
         .transaction {
             if reduceMotion {
                 $0.animation = nil
@@ -486,7 +487,7 @@ public struct PrismPopoverView: View {
         VStack(alignment: .leading, spacing: 6) {
             PrismSectionTitle(title: strings(.sectionServices))
             VStack(spacing: 0) {
-                ForEach(ServiceID.allCases, id: \.self) { service in
+                ForEach(StatusProviderID.independentlyReported.map(\.relatedServiceID), id: \.self) { service in
                     if service != ServiceID.allCases.first {
                         PrismHairline().padding(.leading, 32)
                     }
@@ -701,9 +702,14 @@ private struct PrismServiceRow: View {
         let tint: Color = enabled ? service.prismColor : Color.secondary
         return ZStack {
             Circle().fill(tint.opacity(0.14))
-            Image(systemName: service.symbolName)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(tint)
+            if let image = PrismVendorIcon.image(for: service) {
+                Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
+                    .frame(width: 22, height: 22)
+            } else {
+                Image(systemName: service.symbolName)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(tint)
+            }
         }
         .frame(width: 24, height: 24)
         .allowsHitTesting(false)

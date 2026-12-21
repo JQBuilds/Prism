@@ -14,7 +14,7 @@ public struct ServiceStatusTabView: View {
     }
 
     private var providers: [OfficialProviderReadout] {
-        StatusProviderID.allCases.compactMap { provider in
+        StatusProviderID.independentlyReported.compactMap { provider in
             model.providerSnapshots[provider].map { OfficialProviderReadout(snapshot: $0, now: now) }
         }
     }
@@ -42,7 +42,7 @@ public struct ServiceStatusTabView: View {
             PrismSectionDivider()
             PrismSectionTitle(title: strings(.sectionProviders))
             LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(StatusProviderID.allCases.enumerated()), id: \.element) { index, id in
+                ForEach(Array(StatusProviderID.independentlyReported.enumerated()), id: \.element) { index, id in
                     if index > 0 {
                         PrismHairline()
                     }
@@ -110,8 +110,8 @@ public struct ServiceStatusTabView: View {
                 .fixedSize()
             }
         }
-        .font(.system(size: 11))
-        .controlSize(.mini)
+        .font(.system(size: 12, weight: .medium))
+        .controlSize(.regular)
     }
 
     private func summary(providers: [OfficialProviderReadout], affected: [OfficialProviderReadout]) -> String {
@@ -122,7 +122,7 @@ public struct ServiceStatusTabView: View {
         }
         let current = providers.filter { $0.isCurrent && [.operational, .noActiveIncident].contains($0.liveHealth) }
         if current.isEmpty { return strings.localized("等待可用的官方状态数据", "Waiting for official status data") }
-        let unknown = StatusProviderID.allCases.count - current.count
+        let unknown = StatusProviderID.independentlyReported.count - current.count
         if unknown == 0 { return strings.localized("未发现官方服务异常", "No official service issues found") }
         return strings.localized("\(current.count) 个服务商未报告异常 · \(unknown) 个状态未知或无源",
                                  "\(current.count) providers without reported issues · \(unknown) unknown or unsupported")
@@ -186,7 +186,13 @@ public struct ServiceStatusTabView: View {
             PrismExpandableRow(isExpanded: isExpanded, onToggle: {
                 model.toggleProviderExpansion(snapshot.id)
             }) {
-                statusLabel(provider.name, health: provider.liveHealth, override: cachedTitle(provider))
+                HStack(spacing: 6) {
+                    if let image = PrismVendorIcon.image(for: snapshot.id.relatedServiceID) {
+                        Image(nsImage: image).resizable().scaledToFit().frame(width: 18, height: 18)
+                            .accessibilityHidden(true)
+                    }
+                    statusLabel(provider.name, health: provider.liveHealth, override: cachedTitle(provider))
+                }
             }
             if isExpanded {
                 LazyVStack(alignment: .leading, spacing: 7) {

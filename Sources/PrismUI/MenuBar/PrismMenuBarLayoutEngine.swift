@@ -84,6 +84,7 @@ public enum PrismMenuBarLayoutEngine {
             CGRect(x: aligned(x), y: aligned(height / 2 + centerY - size / 2), width: size, height: size)
         }
 
+        let stacked = configuration.showLatency && configuration.showOfficialStatusIndicator && configuration.indicatorStyle == .belowLatency
         var x = padding
         var logo: CGRect?
         var latency: CGRect?
@@ -95,14 +96,21 @@ public enum PrismMenuBarLayoutEngine {
         }
         if configuration.showLatency {
             if logo != nil { x += 3 }
-            let width = PrismMenuBarTypography.width(for: tier)
-            latency = CGRect(x: x, y: 0, width: width, height: height)
+            let width = PrismMenuBarTypography.width(for: stacked ? .capped : tier)
+            latency = CGRect(x: x, y: stacked ? 7 : 0, width: width, height: stacked ? height - 7 : height)
             x += width
         }
         if configuration.showOfficialStatusIndicator {
-            if logo != nil || latency != nil { x += 2 }
-            let count = min(max(dotCount, 1), configuration.indicatorStyle == .singleDot ? 1 : 4)
-            if configuration.indicatorStyle == .matrix2x2 {
+            let count = min(max(dotCount, 1), configuration.indicatorStyle == .singleDot ? 1 : 3)
+            if !stacked && (logo != nil || latency != nil) { x += 2 }
+            if stacked {
+                let pitch: CGFloat = 5.5
+                let diameter: CGFloat = 3.5
+                lights = (0..<count).map {
+                    centeredFrame(x: x - 0.5 - diameter - CGFloat(count - 1 - $0) * pitch,
+                                  size: diameter, centerY: 4 - height / 2)
+                }
+            } else if configuration.indicatorStyle == .matrix2x2 {
                 let box: CGFloat = standard ? 12 : 11
                 let pitch: CGFloat = 6.5
                 if dotCount == 0 {

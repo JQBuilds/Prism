@@ -106,7 +106,7 @@ public struct PrismMenuBarLivePreview: View {
             freshness: freshness,
             summaryText: scopeTargets.map { OfficialStatusTargetOption.title(for: $0, in: catalog) }.joined(separator: " · ")
         )
-        let dots = targets.map { target in
+        let dots = targets.filter { StatusProviderID.independentlyReported.contains($0.providerID) }.prefix(3).map { target in
             MenuBarIndicatorDotModel(target: target, label: OfficialStatusTargetOption.title(for: target, in: catalog),
                                      health: sampleHealth(for: target), freshness: freshness)
         }

@@ -82,6 +82,7 @@ public struct PrismSettingsView: View {
         }
         .preferredColorScheme(PrismPresentation.colorScheme(for: model.settings.appearancePreference))
         .environment(\.prismStrings, PrismStrings(language: model.effectiveLanguage))
+        .environment(\.locale, Locale(identifier: model.effectiveLanguage == .english ? "en" : "zh-Hans"))
         .onChange(of: model.requestedSettingsSection, initial: true) { _, request in
             if let request {
                 section = request
@@ -183,6 +184,7 @@ public struct PrismSettingsView: View {
                     Text(strings.localized("单个指示灯", "Single light")).tag(MenuBarIndicatorStyle.singleDot)
                     Text(strings.localized("横向多个指示灯", "Horizontal lights")).tag(MenuBarIndicatorStyle.multiDot)
                     Text(strings.localized("2×2 矩阵", "2×2 matrix")).tag(MenuBarIndicatorStyle.matrix2x2)
+                    Text(strings.localized("延迟下方三灯", "Lights below latency")).tag(MenuBarIndicatorStyle.belowLatency)
                 }
                 Picker(strings.localized("官方状态监测对象", "Official status scope"), selection: scopeKind(choices)) {
                     ForEach(OfficialScopeKind.allCases, id: \.self) { kind in
@@ -201,16 +203,16 @@ public struct PrismSettingsView: View {
                         selection: scopeSelection()
                     )
                 }
-                if configuration.indicatorStyle == .multiDot {
+                if configuration.indicatorStyle == .multiDot || configuration.indicatorStyle == .belowLatency {
                     OfficialTargetControl(
-                        title: strings.localized("选择横排位置（最多 4 个）", "Choose horizontal positions (up to 4)"),
-                        options: choices, selection: setting(\.menuBarConfiguration.multiDotTargets), maximum: 4
+                        title: strings.localized("选择状态灯（最多 3 个）", "Choose status lights (up to 3)"),
+                        options: choices, selection: setting(\.menuBarConfiguration.multiDotTargets), maximum: 3
                     )
                 }
                 if configuration.indicatorStyle == .matrix2x2 {
                     let positions = [
                         strings.localized("左上", "Top left"), strings.localized("右上", "Top right"),
-                        strings.localized("左下", "Bottom left"), strings.localized("右下", "Bottom right"),
+                        strings.localized("左下", "Bottom left"),
                     ]
                     ForEach(positions.indices, id: \.self) { index in
                         OfficialTargetControl(title: positions[index], options: choices, selection: matrixSelection(index),

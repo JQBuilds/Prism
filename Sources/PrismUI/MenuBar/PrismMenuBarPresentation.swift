@@ -120,7 +120,9 @@ public struct PrismMenuBarPresentation: Sendable, Equatable {
                 hasInformationalNotice: officialStatus?.hasInformationalNotice ?? false
             )]
         } else {
-            self.dots = Array(dots.prefix(4))
+            self.dots = Array(dots.filter { dot in
+                dot.target.map { StatusProviderID.independentlyReported.contains($0.providerID) } ?? true
+            }.prefix(3))
         }
         let officialDescription = if configuration.showOfficialStatusIndicator && self.dots.isEmpty {
             [strings.localized("官方状态未知", "Official status unknown")]

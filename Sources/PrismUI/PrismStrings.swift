@@ -36,7 +36,7 @@ struct PrismStrings: Sendable {
         static let appearanceLanguage = Entry(zh: "外观与语言", en: "Appearance & Language")
         static let language = Entry(zh: "语言", en: "Language")
         static let languageFollowSystem = Entry(zh: "跟随系统", en: "System")
-        static let languageSimplifiedChinese = Entry(zh: "简体中文", en: "简体中文")
+        static let languageSimplifiedChinese = Entry(zh: "中文", en: "中文")
         static let languageEnglish = Entry(zh: "English", en: "English")
         static let paused = Entry(zh: "已暂停", en: "Paused")
         static let offline = Entry(zh: "离线", en: "Offline")

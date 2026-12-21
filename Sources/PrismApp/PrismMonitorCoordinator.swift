@@ -1098,7 +1098,7 @@ extension PrismMonitorCoordinator {
                     ?? (english ? "Official status" : "官方状态"),
                 health: status.health, freshness: status.freshness, hasInformationalNotice: status.hasInformationalNotice
             )]
-        case .multiDot, .matrix2x2:
+        case .multiDot, .matrix2x2, .belowLatency:
             dots = PrismOfficialTargets.displayedTargets(configuration).map { target in
                 let targetStatus = aggregate([target])
                 return MenuBarIndicatorDotModel(

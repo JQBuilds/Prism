@@ -562,7 +562,7 @@ final class StatusBarController: NSObject {
         let providers: [(String, OfficialStatusWatchScope)] = [
             (t("跟随延迟", "Follow Latency"), .followLatencyTarget),
             (t("全部关注", "All Watched Services"), .allWatchedServices),
-        ] + StatusProviderID.allCases.map { ($0.displayName, .provider($0)) }
+        ] + StatusProviderID.independentlyReported.map { ($0.displayName, .provider($0)) }
         for (label, choice) in providers { addScope(label, choice: choice, to: scope) }
         scope.addItem(.separator())
         let shortcuts = OfficialStatusTargetOption.catalog(snapshots: [:])
@@ -608,7 +608,15 @@ final class StatusBarController: NSObject {
             $0.model.actions.onCheckForUpdates()
         }
         addCommand(t("退出 Prism", "Quit Prism"), to: menu) { $0.model.actions.onQuit() }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.minY - 3), in: button)
+        let screen = anchorScreen(button: button)
+        if let screen, let anchor = presentationAnchorFrame(button: button, screen: screen) {
+            let top = PrismFloatingPanelLayout.menuBarBottomY(
+                anchorFrame: anchor, visibleFrame: screen.visibleFrame, screenFrame: screen.frame
+            )
+            menu.popUp(positioning: nil, at: NSPoint(x: anchor.minX, y: top), in: nil)
+        } else {
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.minY), in: button)
+        }
     }
 
     private func show(_ tab: PrismMainTab) {

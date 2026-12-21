@@ -20,10 +20,10 @@ public struct OfficialStatusTargetOption: Identifiable, Sendable {
     }
 
     public static func catalog(snapshots: [StatusProviderID: StatusProviderSnapshot]) -> [Self] {
-        let providers = StatusProviderID.allCases.map { id in
+        let providers = StatusProviderID.independentlyReported.map { id in
             Self(target: .provider(id), path: [snapshots[id]?.displayName ?? id.displayName])
         }
-        let supplied = StatusProviderID.allCases.flatMap { id -> [Self] in
+        let supplied = StatusProviderID.independentlyReported.flatMap { id -> [Self] in
             let providerName = snapshots[id]?.displayName ?? id.displayName
             guard let snapshot = snapshots[id] else { return [] }
             let readout = OfficialProviderReadout(snapshot: snapshot, now: .distantPast)
@@ -96,8 +96,7 @@ public struct OfficialStatusTargetOption: Identifiable, Sendable {
                 ("Claude Cowork", "bpp5gb3hpjcl"),
             ]),
         ]
-        return [Self(target: .antigravityEnterprise, path: ["Google Antigravity", "Google Antigravity for enterprises"])]
-            + groups.flatMap { provider, groupID, groupName, components -> [Self] in
+        return groups.flatMap { provider, groupID, groupName, components -> [Self] in
                 let path = [provider.displayName, groupName]
                 return [Self(target: .product(providerID: provider, productID: groupID), path: path)]
                     + components.map { name, id in

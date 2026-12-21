@@ -397,20 +397,20 @@ private let referencePanelSize = CGSize(width: PrismPresentation.popoverWidth, h
     // The reference 2048 × 1152 display (30 pt menu bar, 67 pt Dock) leaves a
     // 1055 pt visible frame: the raised hard ceiling must apply in full.
     let maximum = PrismFloatingPanelLayout.maximumHeight(fitting: referenceVisibleFrame)
-    #expect(maximum == 724)
+    #expect(maximum == referenceVisibleFrame.height - PrismFloatingPanelLayout.heightMargin)
     #expect(maximum <= referenceVisibleFrame.height - PrismFloatingPanelLayout.heightMargin)
     // The anomaly overview (demo strip + 403 banner + footer) measures ~700 pt;
     // it now fits without slicing the footer line, while taller content is
     // still capped at the new ceiling.
     #expect(PrismFloatingPanelLayout.panelHeight(contentHeight: 700, fitting: referenceVisibleFrame) == 700)
-    #expect(PrismFloatingPanelLayout.panelHeight(contentHeight: 9_000, fitting: referenceVisibleFrame) == 724)
+    #expect(PrismFloatingPanelLayout.panelHeight(contentHeight: 9_000, fitting: referenceVisibleFrame) == maximum)
 }
 
 @Test func floatingPanelMaximumHeightStillHugsSmallerScreens() {
     // A 876 pt visible frame affords 724 pt (876 − 24), so the hard cap is the
     // binding constraint rather than the screen trim.
     let medium = CGRect(x: 0, y: 0, width: 1_440, height: 876)
-    #expect(PrismFloatingPanelLayout.maximumHeight(fitting: medium) == 724)
+    #expect(PrismFloatingPanelLayout.maximumHeight(fitting: medium) == 852)
     // Short screens keep the `visibleFrame.height - heightMargin` clamp.
     let compact = CGRect(x: 0, y: 0, width: 1_440, height: 700)
     #expect(PrismFloatingPanelLayout.maximumHeight(fitting: compact) == 676)
@@ -879,7 +879,7 @@ private func expectPanelContentShellPinsToParentBounds(usesGlass: Bool) {
 @MainActor
 @Test func heightReportCoordinatorClampsAndOnlyReportsMeaningfulChanges() {
     var reports: [CGFloat] = []
-    let coordinator = HeightReportCoordinator(onContentHeightChange: { reports.append($0) })
+    let coordinator = HeightReportCoordinator(maximumTrackedHeight: PrismPresentation.defaultPopoverMaximumHeight + 32, onContentHeightChange: { reports.append($0) })
     coordinator.updateToolbarHeight(100)
     #expect(reports.isEmpty)
     coordinator.updateScrollContentHeight(300)
@@ -927,4 +927,23 @@ func aboutPageRendersSoftwareUpdateStates(language: InterfaceLanguagePreference)
         #expect(settings.bounds.size.width == PrismPresentation.settingsWidth)
         #expect(settings.fittingSize.height > 0)
     }
+}
+
+@MainActor
+@Test func panelUsesAvailableHeightAndStackedStatusStaysAligned() throws {
+    let screen = CGRect(x: 0, y: 0, width: 2048, height: 1200)
+    let visible = CGRect(x: 0, y: 0, width: 2048, height: 1170)
+    let h = PrismFloatingPanelLayout.panelHeight(contentHeight: 950, fitting: visible, screenFrame: screen)
+    #expect(h == 950)
+    let clamped = PrismFloatingPanelLayout.panelHeight(contentHeight: 1500, fitting: visible, screenFrame: screen)
+    #expect(clamped < 1170)
+    let config = MenuBarConfiguration(indicatorStyle: .belowLatency)
+    let a = PrismMenuBarLayoutEngine.measure(configuration: config, tier: .threeDigits, dotCount: 4)
+    let b = PrismMenuBarLayoutEngine.measure(configuration: config, tier: .capped, dotCount: 4)
+    #expect(a.width == b.width)
+    #expect(a.dotFrames.count == 3)
+    let latency = try #require(a.latencyFrame)
+    let rightmost = try #require(a.dotFrames.last)
+    #expect(rightmost.midY < latency.midY)
+    #expect(abs(rightmost.maxX - latency.maxX) <= 0.5)
 }

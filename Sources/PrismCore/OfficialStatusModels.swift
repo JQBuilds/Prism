@@ -3,6 +3,8 @@ import Foundation
 public enum StatusProviderID: String, Sendable, Hashable, Codable, CaseIterable {
     case openai, anthropic, googleGemini, googleAntigravity
 
+    public static let independentlyReported: [Self] = [.openai, .anthropic, .googleGemini]
+
     public var displayName: String {
         switch self {
         case .openai: "OpenAI"

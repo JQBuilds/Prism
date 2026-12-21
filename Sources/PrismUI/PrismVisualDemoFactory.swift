@@ -187,7 +187,7 @@ public enum PrismVisualDemoFactory {
             health: affected ? health : .noActiveIncident, freshness: .fresh, hasPartialCoverage: true,
             affectedCount: affected ? 1 : 0, unsupportedCount: 1, activeIncidentCount: affected ? 1 : 0
         )
-        model.menuBarDotStatuses = StatusProviderID.allCases.compactMap { id in
+        model.menuBarDotStatuses = StatusProviderID.independentlyReported.compactMap { id in
             model.providerSnapshots[id].map { MenuBarIndicatorDotModel(target: .provider(id), label: id.displayName,
                                                                         health: $0.overallStatus) }
         }

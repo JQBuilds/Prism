@@ -292,6 +292,7 @@ private struct VisualLaunch {
         case "single-dot", "logo-latency-single-dot": return .singleDot
         case "multi-dot", "logo-latency-multi-dot": return .multiDot
         case "matrix", "logo-latency-matrix": return .matrix2x2
+        case "stacked", "below-latency": return .belowLatency
         default: return nil
         }
     }

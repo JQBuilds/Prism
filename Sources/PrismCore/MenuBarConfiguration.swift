@@ -11,7 +11,7 @@ public enum MenuBarLatencyTarget: String, Sendable, Hashable, Codable, CaseItera
 }
 
 public enum MenuBarIndicatorStyle: String, Sendable, Hashable, Codable, CaseIterable {
-    case singleDot, multiDot, matrix2x2
+    case singleDot, multiDot, matrix2x2, belowLatency
 }
 
 public enum OfficialStatusWatchScope: Sendable, Hashable, Codable {
