@@ -7,7 +7,25 @@ import PrismUI
 @main
 @MainActor
 struct PrismMain {
-    static func main() {
+    static func main() async {
+        if CommandLine.arguments.dropFirst().first == "--check-github-preview" {
+            guard CommandLine.arguments.count == 3,
+                  let current = PrismSemanticVersion(CommandLine.arguments[2]) else {
+                print("Usage: Prism --check-github-preview CURRENT_SEMVER")
+                exit(2)
+            }
+            do {
+                let release = try await PrismUpdateService().checkPreview(newerThan: current, using: .systemObservation)
+                if let release {
+                    print("preview-verified \(release.tagName) (SHA-256 matched; manual download only)")
+                    print(release.htmlURL.absoluteString)
+                } else { print("no-newer-installable-preview") }
+            } catch {
+                print("preview-check-failed: \(error)")
+                exit(1)
+            }
+            return
+        }
         let launch = VisualLaunch(arguments: ProcessInfo.processInfo.arguments)
         if !launch.allowsParallelLaunch, let bundleID = Bundle.main.bundleIdentifier,
            NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).contains(where: {

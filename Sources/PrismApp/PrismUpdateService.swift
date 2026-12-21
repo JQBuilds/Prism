@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 import PrismCore
@@ -155,6 +156,36 @@ struct PrismUpdateService: Sendable {
         } catch Failure.response(404) {
             return nil
         }
+    }
+
+    // Disposable QA only. Never enters the production update/installation flow.
+    @concurrent
+    func checkPreview(
+        newerThan current: PrismSemanticVersion, using transport: ProbeTransportRoute
+    ) async throws -> PrismReleaseInfo? {
+        let repository = PrismUpdateRepository(PrismUpdateRepository.defaultSlug)!
+        let url = URL(string: "https://api.github.com/repos/\(repository.slug)/releases")!
+            .appending(queryItems: [URLQueryItem(name: "per_page", value: "20")])
+        let data: Data
+        do {
+            data = try await fetch(url, limit: Self.jsonLimit, accept: "application/vnd.github+json", using: transport)
+        } catch Failure.response(404) { return nil }
+        guard let release = try PrismGitHubReleaseParser.latestPreview(data, repository: repository),
+              release.version > current else { return nil }
+        guard let manifestURL = release.checksumsURL,
+              let name = release.dmgAssetName ?? release.zipAssetName,
+              let artifactURL = release.dmgAssetURL ?? release.zipAssetURL else { return nil }
+        let manifest = try await fetch(manifestURL, limit: Self.checksumsLimit,
+                                       accept: "text/plain, application/octet-stream", using: transport)
+        guard let text = String(data: manifest, encoding: .utf8),
+              let expected = try? PrismChecksumVerifier.expectedSHA256(for: name, in: text) else {
+            throw Failure.checksum
+        }
+        let artifact = try await fetch(artifactURL, limit: Self.zipLimit, accept: "application/octet-stream", using: transport)
+        guard SHA256.hash(data: artifact).map({ String(format: "%02x", $0) }).joined() == expected else {
+            throw Failure.checksum
+        }
+        return release
     }
 
     /// Downloads and verifies an update archive's SHA-256 digest, bundle

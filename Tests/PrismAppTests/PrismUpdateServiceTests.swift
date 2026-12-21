@@ -186,3 +186,49 @@ private func runFixtureCommand(_ executable: String, _ arguments: [String], expe
     process.waitUntilExit()
     try #require(process.terminationStatus == expectedStatus)
 }
+
+@Test func previewCheckVerifiesExactRepositoryNewerVersionAndPayload() async throws {
+    let repository = try #require(PrismUpdateRepository(PrismUpdateRepository.defaultSlug))
+    let endpoint = URL(string: "https://api.github.com/repos/\(repository.slug)/releases")!
+        .appending(queryItems: [URLQueryItem(name: "per_page", value: "20")])
+    let tag = "v1.2.1-preview.1"
+    let base = "https://github.com/JQBuilds/Prism/releases"
+    let dmg = "Prism-1.2.1-macOS-arm64.dmg"
+    let asset = try #require(URL(string: "\(base)/download/\(tag)/\(dmg)"))
+    let manifest = try #require(URL(string: "\(base)/download/\(tag)/SHA256SUMS.txt"))
+    let data = Data("preview bytes".utf8)
+    let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    let row = """
+    {"tag_name":"\(tag)","draft":false,"prerelease":true,"html_url":"\(base)/tag/\(tag)","assets":[
+      {"name":"\(dmg)","browser_download_url":"\(asset.absoluteString)"},
+      {"name":"SHA256SUMS.txt","browser_download_url":"\(manifest.absoluteString)"}]}
+    """
+    let service = PrismUpdateService(makeSessionConfiguration: {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ReleaseHTTPFixture.self]
+        return config
+    })
+    defer {
+        for url in [endpoint, asset, manifest] { ReleaseHTTPFixture.use(nil, for: url) }
+    }
+    ReleaseHTTPFixture.use(Data("[\(row)]".utf8), for: endpoint)
+    ReleaseHTTPFixture.use(data, for: asset)
+    ReleaseHTTPFixture.use(Data("\(digest)  \(dmg)\n".utf8), for: manifest)
+    let older = try #require(PrismSemanticVersion("1.2.0"))
+    let same = try #require(PrismSemanticVersion(tag))
+    #expect(try await service.checkPreview(newerThan: older, using: .systemObservation)?.tagName == tag)
+    #expect(try await service.checkPreview(newerThan: same, using: .systemObservation) == nil)
+    #expect(try PrismGitHubReleaseParser.parse(Data(row.utf8)) == nil)
+    let foreign = row.replacingOccurrences(of: "JQBuilds/Prism", with: "other/Prism")
+    #expect(try PrismGitHubReleaseParser.latestPreview(Data("[\(foreign)]".utf8), repository: repository) == nil)
+    let sourceOnly = row.components(separatedBy: "\"assets\":")[0] + "\"assets\":[]}"
+    #expect(try PrismGitHubReleaseParser.latestPreview(Data("[\(sourceOnly)]".utf8), repository: repository) == nil)
+    ReleaseHTTPFixture.use(Data("mismatch".utf8), for: asset)
+    await #expect(throws: PrismUpdateService.Failure.checksum) {
+        try await service.checkPreview(newerThan: older, using: .systemObservation)
+    }
+    ReleaseHTTPFixture.use(nil, for: endpoint)
+    await #expect(throws: (any Error).self) {
+        try await service.checkPreview(newerThan: older, using: .systemObservation)
+    }
+}

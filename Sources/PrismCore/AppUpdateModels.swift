@@ -244,18 +244,47 @@ public enum PrismGitHubReleaseParser {
     public enum ParseError: Error { case invalidVersion, unsafeReleasePage }
 
     public static func parse(_ data: Data) throws -> PrismReleaseInfo? {
-        let payload = try JSONDecoder().decode(Release.self, from: data)
-        guard !payload.draft, !payload.prerelease else { return nil }
-        guard let version = PrismSemanticVersion(payload.tagName) else { throw ParseError.invalidVersion }
-        guard version.prerelease.isEmpty else { return nil }
-        guard let page = URL(string: payload.htmlURL), PrismUpdateURLPolicy.isAllowed(page),
-              page.host?.lowercased() == "github.com" else { throw ParseError.unsafeReleasePage }
+        try parse(JSONDecoder().decode(Release.self, from: data))
+    }
 
-        let assets = payload.assets.filter { $0.safeURL != nil }
+    public static func latestPreview(_ data: Data, repository: PrismUpdateRepository) throws -> PrismReleaseInfo? {
+        try JSONDecoder().decode([Release].self, from: data)
+            .compactMap { try parse($0, previewRepository: repository) }
+            .max { $0.version < $1.version }
+    }
+
+    private static func parse(
+        _ payload: Release, previewRepository: PrismUpdateRepository? = nil
+    ) throws -> PrismReleaseInfo? {
+        guard !payload.draft, payload.prerelease == (previewRepository != nil) else { return nil }
+        guard let version = PrismSemanticVersion(payload.tagName) else {
+            if previewRepository != nil { return nil }
+            throw ParseError.invalidVersion
+        }
+        if previewRepository != nil {
+            guard version.prerelease.count == 2, version.prerelease[0] == "preview",
+                  let counter = Int(version.prerelease[1]), counter > 0 else { return nil }
+        } else if !version.prerelease.isEmpty { return nil }
+        guard let page = URL(string: payload.htmlURL), PrismUpdateURLPolicy.isAllowed(page),
+              page.host?.lowercased() == "github.com" else {
+            if previewRepository != nil { return nil }
+            throw ParseError.unsafeReleasePage
+        }
+        let assets = payload.assets.filter {
+            guard let url = $0.safeURL else { return false }
+            if let repository = previewRepository {
+                return url.absoluteString == "https://github.com/\(repository.slug)/releases/download/\(payload.tagName)/\($0.name)"
+            }
+            return true
+        }
+        if let repository = previewRepository {
+            guard page.absoluteString == "https://github.com/\(repository.slug)/releases/tag/\(payload.tagName)" else { return nil }
+        }
         let tagVersion = payload.tagName.hasPrefix("v") ? String(payload.tagName.dropFirst()) : payload.tagName
-        let stem = "Prism-\(tagVersion)-macOS-arm64"
+        let stem = previewRepository == nil ? "Prism-\(tagVersion)-macOS-arm64"
+            : "Prism-\(version.major).\(version.minor).\(version.patch)-macOS-arm64"
         let zip = assets.first { $0.name == stem + ".zip" }
-            ?? assets.first { $0.name == "Prism-macOS.zip" }
+            ?? (previewRepository == nil ? assets.first { $0.name == "Prism-macOS.zip" } : nil)
         let dmg = assets.first { $0.name == stem + ".dmg" }
         let checksums = assets.first { $0.name == "SHA256SUMS.txt" }
             ?? assets.first { $0.name == "SHA256SUMS" }
