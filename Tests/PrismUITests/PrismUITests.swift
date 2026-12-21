@@ -940,9 +940,19 @@ func aboutPageRendersSoftwareUpdateStates(language: InterfaceLanguagePreference)
     let config = MenuBarConfiguration(indicatorStyle: .belowLatency)
     let a = PrismMenuBarLayoutEngine.measure(configuration: config, tier: .threeDigits, dotCount: 4)
     let b = PrismMenuBarLayoutEngine.measure(configuration: config, tier: .capped, dotCount: 4)
-    #expect(a.width == b.width)
+    #expect(a.width < b.width)
     #expect(a.dotFrames.count == 3)
     let latency = try #require(a.latencyFrame)
+    let logo = try #require(a.logoFrame)
+    #expect(latency.minX - logo.maxX <= 2)
+    let sameTier = PrismMenuBarLayoutEngine.measure(
+        configuration: config, tier: PrismMenuBarLatencyTier(latencyMs: 947), dotCount: 3
+    )
+    #expect(sameTier == a)
+    for reading in ["396 ms", "947 ms", "999 ms"] {
+        let line = PrismMenuBarTypography.line(reading, compactStack: true)
+        #expect(PrismMenuBarTypography.bounds(of: line).width + 0.5 <= latency.width)
+    }
     let rightmost = try #require(a.dotFrames.last)
     #expect(rightmost.midY < latency.midY)
     #expect(abs(rightmost.maxX - latency.maxX) <= 0.5)

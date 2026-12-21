@@ -95,8 +95,8 @@ public enum PrismMenuBarLayoutEngine {
             x += size
         }
         if configuration.showLatency {
-            if logo != nil { x += 3 }
-            let width = PrismMenuBarTypography.width(for: stacked ? .capped : tier)
+            if logo != nil { x += stacked ? 1.5 : 3 }
+            let width = PrismMenuBarTypography.width(for: tier, compactStack: stacked)
             latency = CGRect(x: x, y: stacked ? 7 : 0, width: width, height: stacked ? height - 7 : height)
             x += width
         }
@@ -140,17 +140,21 @@ enum PrismMenuBarTypography {
     private static let unitFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
     private static let statusFont = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
 
-    static func line(_ text: String, color: CGColor = CGColor(gray: 0, alpha: 1)) -> CTLine {
+    private static let compactDigitFont = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
+    private static let compactUnitFont = NSFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .medium)
+    private static let compactStatusFont = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .medium)
+
+    static func line(_ text: String, color: CGColor = CGColor(gray: 0, alpha: 1), compactStack: Bool = false) -> CTLine {
         let numeric = text.hasSuffix(" ms")
         let string = NSMutableAttributedString(string: text, attributes: [
-            .font: numeric ? digitFont : statusFont,
+            .font: numeric ? (compactStack ? compactDigitFont : digitFont) : (compactStack ? compactStatusFont : statusFont),
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): color,
         ])
         if numeric {
             let start = string.length - 3
-            string.addAttribute(.font, value: unitFont,
+            string.addAttribute(.font, value: compactStack ? compactUnitFont : unitFont,
                                 range: NSRange(location: start, length: 3))
-            string.addAttribute(NSAttributedString.Key(kCTKernAttributeName as String), value: -1.8,
+            string.addAttribute(NSAttributedString.Key(kCTKernAttributeName as String), value: compactStack ? -1.6 : -1.8,
                                 range: NSRange(location: start, length: 1))
         }
         return CTLineCreateWithAttributedString(string)
@@ -163,17 +167,22 @@ enum PrismMenuBarTypography {
         return CGRect(x: left, y: ink.minY, width: max(advance, ink.maxX) - left, height: ink.height)
     }
 
-    private static let tierWidths: [CGFloat] = {
+    private static let regularWidths = tierWidths(compactStack: false)
+    private static let compactWidths = tierWidths(compactStack: true)
+
+    private static func tierWidths(compactStack: Bool) -> [CGFloat] {
         let shortStates = ["— ms", "异常", "离线", "已关闭", "已暂停", "Issue", "Offline", "Off", "Paused"]
-        let stateWidth = shortStates.map { bounds(of: line($0)).width }.max() ?? 0
+        let stateWidth = shortStates.map { bounds(of: line($0, compactStack: compactStack)).width }.max() ?? 0
         return (3...5).map { count in
             let numericWidth = (0...9).map { digit in
                 let reading = String(repeating: String(digit), count: min(count, 4))
-                return bounds(of: line(reading + (count == 5 ? "+ ms" : " ms"))).width
+                return bounds(of: line(reading + (count == 5 ? "+ ms" : " ms"), compactStack: compactStack)).width
             }.max() ?? 0
             return ceil(max(stateWidth, numericWidth)) + 1
         }
-    }()
+    }
 
-    static func width(for tier: PrismMenuBarLatencyTier) -> CGFloat { tierWidths[tier.rawValue] }
+    static func width(for tier: PrismMenuBarLatencyTier, compactStack: Bool = false) -> CGFloat {
+        (compactStack ? compactWidths : regularWidths)[tier.rawValue]
+    }
 }

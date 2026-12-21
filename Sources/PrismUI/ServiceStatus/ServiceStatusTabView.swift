@@ -87,7 +87,7 @@ public struct ServiceStatusTabView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
-            HStack(spacing: 7) {
+            HStack(spacing: 5) {
                 Button(model.showOnlyAffectedComponents
                        ? strings.localized("查看全部", "Show all") : strings.localized("仅显示异常", "Show affected")) {
                     model.showOnlyAffectedComponents.toggle()
@@ -109,9 +109,9 @@ public struct ServiceStatusTabView: View {
                 .labelsHidden()
                 .fixedSize()
             }
+            .font(.system(size: 10.5, weight: .regular))
+            .controlSize(.small)
         }
-        .font(.system(size: 12, weight: .medium))
-        .controlSize(.regular)
     }
 
     private func summary(providers: [OfficialProviderReadout], affected: [OfficialProviderReadout]) -> String {

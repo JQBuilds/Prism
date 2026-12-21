@@ -118,7 +118,9 @@ public final class PrismStatusBarContentView: NSView {
             let color = if selected { NSColor.white }
             else if presentation.warnsOnLatency { PrismOfficialPalette.color(.solidYellow, dark: darkPalette) }
             else { NSColor.labelColor }
-            let line = PrismMenuBarTypography.line(presentation.text, color: color.cgColor)
+            let compactStack = presentation.configuration.showOfficialStatusIndicator
+                && presentation.configuration.indicatorStyle == .belowLatency
+            let line = PrismMenuBarTypography.line(presentation.text, color: color.cgColor, compactStack: compactStack)
             let ink = PrismMenuBarTypography.bounds(of: line)
             let x = frame.maxX - CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) - 0.5
             var ascent: CGFloat = 0
