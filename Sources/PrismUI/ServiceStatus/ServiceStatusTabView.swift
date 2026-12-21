@@ -89,7 +89,7 @@ public struct ServiceStatusTabView: View {
             }
             HStack(spacing: 5) {
                 Button(model.showOnlyAffectedComponents
-                       ? strings.localized("查看全部", "Show all") : strings.localized("仅显示异常", "Show affected")) {
+                       ? strings.localized("查看全部", "Show all") : strings.localized("仅显异常", "Issues only")) {
                     model.showOnlyAffectedComponents.toggle()
                 }
                 Button(strings.localized("全部折叠", "Collapse all")) {
@@ -117,8 +117,10 @@ public struct ServiceStatusTabView: View {
     private func summary(providers: [OfficialProviderReadout], affected: [OfficialProviderReadout]) -> String {
         if !affected.isEmpty {
             let components = affected.reduce(0) { $0 + $1.affectedComponentIDs.count }
+            let providerLabel = affected.count == 1 ? "provider" : "providers"
+            let componentLabel = components == 1 ? "component" : "components"
             return strings.localized("\(affected.count) 个服务商存在异常 · \(components) 个组件受影响",
-                                     "\(affected.count) providers with issues · \(components) components affected")
+                                     "\(affected.count) \(providerLabel) with issues · \(components) \(componentLabel) affected")
         }
         let current = providers.filter { $0.isCurrent && [.operational, .noActiveIncident].contains($0.liveHealth) }
         if current.isEmpty { return strings.localized("等待可用的官方状态数据", "Waiting for official status data") }

@@ -618,7 +618,10 @@ final class StatusBarController: NSObject {
             let top = PrismFloatingPanelLayout.menuBarBottomY(
                 anchorFrame: anchor, visibleFrame: screen.visibleFrame, screenFrame: screen.frame
             )
-            menu.popUp(positioning: nil, at: NSPoint(x: anchor.minX, y: top), in: nil)
+            // AppKit positions the menu content, while the glass menu window
+            // extends 5 points above that origin on the supported macOS style.
+            // Reserve that chrome so the first visible frame clears the bar.
+            menu.popUp(positioning: nil, at: NSPoint(x: anchor.minX, y: top - 5), in: nil)
         } else {
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.minY), in: button)
         }
