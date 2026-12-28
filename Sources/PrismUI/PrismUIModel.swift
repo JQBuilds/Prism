@@ -109,6 +109,8 @@ public final class PrismUIModel {
     public var recentSamples: [ServiceID: [ProbeSample]] = [:]
     public var diagnostics: [DiagnosticFinding] = []
     public var icmpStatus: IcmpLinkStatus = .unavailable(.disabled)
+    /// Measurement scope for the current ICMP reading: verified entry or user-configured endpoint.
+    public var icmpScope: IcmpMeasurementScope?
     public var settings: AppSettings
     public var notificationOptions: PrismNotificationOptions
     public var isPaused = false

@@ -74,6 +74,7 @@ public struct AppSettings: Sendable, Hashable, Codable {
     public var antigravityChannel: AntigravityChannel
     public var isICMPEnabled: Bool
     public var allowedICMPEntryHost: String?
+    public var icmpProbeMode: IcmpProbeMode
     public var appearancePreference: AppearancePreference
     public var interfaceLanguage: InterfaceLanguagePreference
     public var updateRepository: String?
@@ -116,6 +117,7 @@ public struct AppSettings: Sendable, Hashable, Codable {
         antigravityChannel: AntigravityChannel = .production,
         isICMPEnabled: Bool = false,
         allowedICMPEntryHost: String? = nil,
+        icmpProbeMode: IcmpProbeMode = .automatic,
         appearancePreference: AppearancePreference = .system,
         menuBarConfiguration: MenuBarConfiguration? = nil,
         officialNotificationSubscription: OfficialNotificationSubscription = .init(),
@@ -149,6 +151,7 @@ public struct AppSettings: Sendable, Hashable, Codable {
         self.antigravityChannel = antigravityChannel
         self.isICMPEnabled = isICMPEnabled
         self.allowedICMPEntryHost = allowedICMPEntryHost
+        self.icmpProbeMode = icmpProbeMode
         self.appearancePreference = appearancePreference
         self.interfaceLanguage = interfaceLanguage
         self.updateRepository = updateRepository
@@ -183,6 +186,7 @@ public struct AppSettings: Sendable, Hashable, Codable {
         case antigravityChannel
         case isICMPEnabled
         case allowedICMPEntryHost
+        case icmpProbeMode
         case appearancePreference
         case interfaceLanguage
         case updateRepository
@@ -226,6 +230,7 @@ public struct AppSettings: Sendable, Hashable, Codable {
             ?? antigravityChannel
         isICMPEnabled = (try? values.decodeIfPresent(Bool.self, forKey: .isICMPEnabled)) ?? isICMPEnabled
         allowedICMPEntryHost = Self.persistableHost(try? values.decodeIfPresent(String.self, forKey: .allowedICMPEntryHost))
+        icmpProbeMode = (try? values.decodeIfPresent(IcmpProbeMode.self, forKey: .icmpProbeMode)) ?? icmpProbeMode
         appearancePreference = (try? values.decodeIfPresent(AppearancePreference.self, forKey: .appearancePreference))
             ?? appearancePreference
         interfaceLanguage = (try? values.decodeIfPresent(
@@ -264,6 +269,7 @@ public struct AppSettings: Sendable, Hashable, Codable {
         try values.encode(antigravityChannel, forKey: .antigravityChannel)
         try values.encode(isICMPEnabled, forKey: .isICMPEnabled)
         try values.encodeIfPresent(Self.persistableHost(allowedICMPEntryHost), forKey: .allowedICMPEntryHost)
+        try values.encode(icmpProbeMode, forKey: .icmpProbeMode)
         try values.encode(appearancePreference, forKey: .appearancePreference)
         try values.encode(interfaceLanguage, forKey: .interfaceLanguage)
         try values.encodeIfPresent(updateRepository, forKey: .updateRepository)

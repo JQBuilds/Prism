@@ -312,7 +312,7 @@ public struct PrismPopoverView: View {
             PrismSectionDivider()
             services(summary: summary, now: now)
             PrismSectionDivider()
-            PrismHealthSection(health: health, icmp: model.icmpStatus)
+            PrismHealthSection(health: health, icmp: model.icmpStatus, icmpScope: model.icmpScope)
             PrismSectionDivider()
             LatencyTrendChartView(model: model, now: now)
             PrismSectionDivider()
@@ -1010,6 +1010,7 @@ private struct PrismHealthReadout {
 private struct PrismHealthSection: View {
     let health: PrismHealthReadout
     let icmp: IcmpLinkStatus
+    let icmpScope: IcmpMeasurementScope?
     @PrismViewState private var showFormula = false
     @Environment(\.prismStrings) private var strings
 
@@ -1043,7 +1044,7 @@ private struct PrismHealthSection: View {
                 metric(.metricAlerts, String(health.anomalyCount))
             }
             PrismHairline().padding(.vertical, 2)
-            PrismICMPReading(status: icmp)
+            PrismICMPReading(status: icmp, scope: icmpScope)
         }
     }
 

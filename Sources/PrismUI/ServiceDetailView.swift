@@ -206,7 +206,7 @@ public struct ServiceDetailView: View {
                 valueColor: latestFailure == strings(.noData) ? nil : Color(nsColor: .systemOrange)
             )
             PrismHairline()
-            PrismICMPReading(status: model.icmpStatus)
+            PrismICMPReading(status: model.icmpStatus, scope: model.icmpScope)
         }
     }
 

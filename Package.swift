@@ -27,7 +27,7 @@ let package = Package(
             "PrismServiceStatus",
         ]),
         .testTarget(name: "PrismCoreTests", dependencies: ["PrismCore"]),
-        .testTarget(name: "PrismAppTests", dependencies: ["PrismApp", "PrismCore"]),
+        .testTarget(name: "PrismAppTests", dependencies: ["PrismApp", "PrismCore", "PrismProxy"]),
         .testTarget(name: "PrismProxyTests", dependencies: ["PrismCore", "PrismProxy"]),
         .testTarget(name: "PrismServiceStatusTests", dependencies: ["PrismCore", "PrismProxy", "PrismServiceStatus"]),
         .testTarget(name: "PrismMetricsTests", dependencies: ["PrismCore", "PrismMetrics"]),

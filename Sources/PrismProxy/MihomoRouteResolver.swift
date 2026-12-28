@@ -103,6 +103,31 @@ struct MihomoRouteResolver {
         return (.init(components: components, isComplete: true), upstreamInferred)
     }
 
+    /// Resolves the actual first upstream hop for ICMP entry probing using only
+    /// controller-reported proxy metadata. Group selections, relay order, dialer
+    /// chains and load-balancing are handled by the same conservative resolver:
+    /// ambiguous or incomplete paths never produce an entry candidate.
+    func entryResolution(for path: MihomoRoutePath) -> IcmpControllerEntry {
+        guard path.isComplete else {
+            return path.components.isEmpty
+                ? .unavailable(.entryHostUnidentified) : .unavailable(.entryMappingAmbiguous)
+        }
+        guard let terminal = path.terminal else { return .unavailable(.entryHostUnidentified) }
+        switch terminal.kind {
+        case .direct: return .unavailable(.directRoute)
+        case .reject: return .unavailable(.entryHostUnidentified)
+        case .group: return .unavailable(.entryMappingAmbiguous)
+        case .node:
+            guard let entryNode = path.components.first(where: { $0.kind == .node }),
+                  let proxy = state.proxies[entryNode.name],
+                  let server = proxy.server,
+                  let address = IcmpEntryAddress.normalizedRemoteIPv4(server) else {
+                return .unavailable(.entryHostUnidentified)
+            }
+            return .resolved(entryIPv4: address)
+        }
+    }
+
     private func resolve(_ name: String, visiting: Set<Data>, budget: inout Int) -> MihomoRoutePath {
         let id = Data(name.utf8)
         guard budget > 0, !name.isEmpty, visiting.count < 32, !visiting.contains(id) else { return .unknown }

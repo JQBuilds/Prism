@@ -198,3 +198,34 @@ func redactsSensitiveText(_ sensitive: String) {
     #expect(stats.timeoutRate == 1)
     #expect(stats.hasAlert)
 }
+
+
+@Test func icmpEntryAddressRejectsLoopbackAndNonUnicastLiterals() {
+    #expect(IcmpEntryAddress.normalizedRemoteIPv4("203.0.113.10") == "203.0.113.10")
+    #expect(IcmpEntryAddress.normalizedRemoteIPv4(" 198.51.100.7 ") == "198.51.100.7")
+    #expect(IcmpEntryAddress.normalizedRemoteIPv4("10.0.0.8") == "10.0.0.8")
+    for raw in [
+        "127.0.0.1", "127.1.2.3", "localhost", "0.0.0.0", "169.254.1.1", "224.0.0.1",
+        "255.255.255.255", "203.0.113", "203.0.113.256", "203.0.113.010", "::1", "",
+    ] {
+        #expect(IcmpEntryAddress.normalizedRemoteIPv4(raw) == nil, "unexpectedly accepted \(raw)")
+    }
+}
+
+@Test func icmpProbeModeDefaultsToAutomaticAndRoundTrips() throws {
+    let defaults = AppSettings()
+    #expect(defaults.icmpProbeMode == .automatic)
+    var settings = AppSettings(
+        isICMPEnabled: true, allowedICMPEntryHost: "192.168.1.20", icmpProbeMode: .manualAuthorized
+    )
+    #expect(settings.icmpProbeMode == .manualAuthorized)
+    let restored = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
+    #expect(restored.icmpProbeMode == .manualAuthorized)
+    #expect(restored.authorizedICMPEntryHost == "192.168.1.20")
+    let legacy = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"isICMPEnabled":true}"#.utf8))
+    #expect(legacy.icmpProbeMode == .automatic)
+    let malformed = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"icmpProbeMode":"bogus"}"#.utf8))
+    #expect(malformed.icmpProbeMode == .automatic)
+    settings.icmpProbeMode = .automatic
+    #expect(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings)).icmpProbeMode == .automatic)
+}

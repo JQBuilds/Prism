@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 public struct RouteEpochID: RawRepresentable, Sendable, Hashable, Codable {
@@ -158,9 +159,57 @@ public struct ProxySnapshot: Sendable, Hashable, Codable {
 }
 
 
+public enum IcmpProbeMode: String, Sendable, Codable, CaseIterable {
+    /// Only probe an entry that Prism can establish from a direct non-loopback
+    /// transport hop or from reliable read-only controller metadata.
+    case automatic
+    /// Probe an explicitly user-authorized endpoint IPv4. This measures the
+    /// configured endpoint and does not verify the actual proxy route.
+    case manualAuthorized
+}
+
+public enum IcmpMeasurementScope: String, Sendable, Codable {
+    /// The measured IPv4 was resolved as the actual upstream entry.
+    case verifiedEntry
+    /// The measured IPv4 is the user-configured endpoint; the actual route is not verified.
+    case configuredEndpoint
+}
+
 public enum IcmpUnavailableReason: String, Sendable, Codable {
-    case entryHostUnidentified, entryNotPermitted, socketPermissionDenied
-    case icmpFilteredOrRateLimited, localOffline, disabled
+    case entryHostUnidentified, entryMappingAmbiguous, directRoute, entryNotPermitted
+    case manualEndpointInvalid, socketPermissionDenied, icmpFilteredOrRateLimited, localOffline, disabled
+}
+
+/// In-memory resolution of the current upstream entry from read-only controller
+/// metadata. The IPv4 literal is never persisted, logged, or displayed.
+public enum IcmpControllerEntry: Sendable, Equatable {
+    case resolved(entryIPv4: String)
+    case unavailable(IcmpUnavailableReason)
+}
+
+/// Validation for an explicitly authorized ICMP endpoint. Loopback, unspecified,
+/// link-local and multicast/broadcast literals are never accepted as a remote entry.
+public enum IcmpEntryAddress {
+    public static func normalizedRemoteIPv4(_ raw: String) -> String? {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = value.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return nil }
+        var octets: [Int] = []
+        for part in parts {
+            guard !part.isEmpty, part.count <= 3, part.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+            if part.count > 1 && part.first == "0" { return nil }
+            guard let number = Int(part), (0...255).contains(number) else { return nil }
+            octets.append(number)
+        }
+        guard let first = octets.first else { return nil }
+        guard first > 0, first < 224, first != 127 else { return nil }
+        if first == 169, octets[1] == 254 { return nil }
+        return octets.map(String.init).joined(separator: ".")
+    }
+
+    public static func isValidRemoteIPv4(_ raw: String) -> Bool {
+        normalizedRemoteIPv4(raw) != nil
+    }
 }
 
 public enum IcmpLinkStatus: Sendable, Hashable, Codable {

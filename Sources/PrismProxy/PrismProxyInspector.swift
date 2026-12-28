@@ -38,6 +38,7 @@ public actor PrismProxyInspector: ProxyInspectorProtocol {
         var verified: [Target: String] = [:]
         var verifiedPrimary: ResolvedRoute?
         var verifiedTerminal: [Data]?
+        var verifiedEntry: [Target: IcmpControllerEntry] = [:]
     }
 
     private struct TransportState: Equatable {
@@ -293,11 +294,52 @@ public actor PrismProxyInspector: ProxyInspectorProtocol {
             service: serviceID, epoch: epochs[serviceID]!.id, key: pathKey, mode: state.config.mode,
             source: selection!.source, verified: true, upstreamInferred: upstreamInferred
         )
+        epochs[serviceID]?.verifiedEntry[target] = resolver.entryResolution(for: path)
         if target == epochs[serviceID]?.primary {
             epochs[serviceID]?.verifiedPrimary = resolved
             epochs[serviceID]?.verifiedTerminal = path.terminalIdentity
         }
         return resolved
+    }
+
+    /// Resolves the current upstream entry IPv4 for enabled probe services from
+    /// read-only controller metadata. Returns an unavailable reason when no
+    /// controller state exists, a route is direct, or the mapping is ambiguous.
+    /// The returned literal is only passed in memory to the ICMP policy.
+    public func icmpEntryResolution() -> IcmpControllerEntry {
+        guard let state = selection?.state else { return .unavailable(.entryHostUnidentified) }
+        let resolver = MihomoRouteResolver(state: state)
+        let endpoints = DefaultProbeCatalog.endpoints(antigravityChannel: settings.antigravityChannel)
+        var results: [IcmpControllerEntry] = []
+        for service in ServiceID.allCases where settings.enabledServices.contains(service) {
+            guard let endpoint = endpoints.first(where: { $0.serviceID == service && !$0.isAuxiliary }) else { continue }
+            let target = Target(endpoint)
+            if let verified = epochs[service]?.verifiedEntry[target] {
+                results.append(verified)
+            } else {
+                results.append(resolver.entryResolution(for: resolver.infer(host: target.host, port: target.port)))
+            }
+        }
+        guard !results.isEmpty else { return .unavailable(.entryHostUnidentified) }
+        let resolved = Set(results.compactMap { entry -> String? in
+            if case let .resolved(ipv4) = entry { return ipv4 }
+            return nil
+        })
+        if resolved.count > 1 { return .unavailable(.entryMappingAmbiguous) }
+        if let address = resolved.first {
+            guard results.allSatisfy({
+                if case .resolved = $0 { return true }
+                return false
+            }) else { return .unavailable(.entryMappingAmbiguous) }
+            return .resolved(entryIPv4: address)
+        }
+        let reasons = Set(results.compactMap { entry -> IcmpUnavailableReason? in
+            if case let .unavailable(reason) = entry { return reason }
+            return nil
+        })
+        if reasons.count == 1, let only = reasons.first { return .unavailable(only) }
+        if reasons.contains(.entryMappingAmbiguous) { return .unavailable(.entryMappingAmbiguous) }
+        return .unavailable(.entryHostUnidentified)
     }
 
     private func refresh(before deadline: ContinuousClock.Instant) async throws -> ProxySnapshot {
@@ -503,6 +545,7 @@ public actor PrismProxyInspector: ProxyInspectorProtocol {
             if let all = entry["all"] as? [String] { fields["all"] = all }
             if let dialer = entry["dialer-proxy"] as? String { fields["dialer"] = dialer }
             if let fallback = entry["emptyFallback"] as? String { fields["emptyFallback"] = fallback }
+            if let server = entry["server"] as? String { fields["server"] = server }
             rows.append((Data(name.utf8), fields))
         }
         rows.sort { $0.name.lexicographicallyPrecedes($1.name) }
@@ -627,6 +670,7 @@ public actor PrismProxyInspector: ProxyInspectorProtocol {
         epochs[service]?.verified = [:]
         epochs[service]?.verifiedPrimary = nil
         epochs[service]?.verifiedTerminal = nil
+        epochs[service]?.verifiedEntry = [:]
         let event = RouteChangeEvent(serviceID: service, previousEpochID: previous, routeEpochID: next, reason: reason)
         for listener in listeners.values { listener.yield(event) }
     }

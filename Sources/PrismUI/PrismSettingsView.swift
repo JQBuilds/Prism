@@ -643,18 +643,99 @@ private struct PrismProxySettings: View {
     private var icmpSection: some View {
         Section {
             Toggle(strings(.enableICMP), isOn: setting(\.isICMPEnabled))
+            Picker(strings(.icmpProbeMode), selection: setting(\.icmpProbeMode)) {
+                Text(strings(.icmpModeAutomatic)).tag(IcmpProbeMode.automatic)
+                Text(strings(.icmpModeManual)).tag(IcmpProbeMode.manualAuthorized)
+            }
             let raw = trimmed(icmpAddress)
-            let invalid = !raw.isEmpty && !Self.isIPv4(raw)
-            TextField(strings(.entryIPv4), text: $icmpAddress)
-                .monospacedDigit()
-                .autocorrectionDisabled()
-            if invalid { validation(.badIPv4) }
+            let invalid = !raw.isEmpty && !IcmpEntryAddress.isValidRemoteIPv4(raw)
+            TextField(
+                model.settings.icmpProbeMode == .manualAuthorized
+                    ? strings(.icmpManualEndpointIPv4) : strings(.entryIPv4),
+                text: $icmpAddress
+            )
+            .monospacedDigit()
+            .autocorrectionDisabled()
+            if invalid { validation(.badICMPEntryIPv4) }
             Button(strings(.apply)) { setting(\.allowedICMPEntryHost).wrappedValue = raw.isEmpty ? nil : raw }
                 .disabled(invalid || raw == (model.settings.allowedICMPEntryHost ?? ""))
+            LabeledContent(strings(.icmpStatus)) {
+                Text(icmpStatusSummary).multilineTextAlignment(.trailing)
+            }
+            Text(icmpScopeSummary)
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(icmpAuthorizationSummary)
+                .font(.caption).foregroundStyle(.secondary)
+            Text(icmpStatusDetail)
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         } header: {
             Text(strings(.icmp))
         } footer: {
-            Text(strings(.icmpNote))
+            Text(model.settings.icmpProbeMode == .automatic ? strings(.icmpModeAutomaticNote) : strings(.icmpModeManualNote))
+            Text(strings(.icmpSessionNote))
+        }
+    }
+
+    private var icmpScopeShort: String {
+        let scope = model.icmpScope
+            ?? (model.settings.icmpProbeMode == .manualAuthorized ? .configuredEndpoint : .verifiedEntry)
+        return strings(scope == .verifiedEntry ? .icmpScopeVerified : .icmpScopeConfigured)
+    }
+
+    private var icmpStatusSummary: String {
+        switch model.icmpStatus {
+        case let .available(_, loss, _, samples, _):
+            return strings(.icmpStatusAvailable, PrismFormat.percent(loss), String(samples), icmpScopeShort)
+        case let .sampling(_, samples, minimum):
+            return strings(.icmpSamplingWithScope, String(samples), String(minimum), icmpScopeShort)
+        case let .unavailable(reason):
+            return strings(icmpReasonLabel(reason))
+        }
+    }
+
+    private func icmpReasonLabel(_ reason: IcmpUnavailableReason) -> PrismStrings.Entry {
+        switch reason {
+        case .disabled: .icmpDisabled
+        case .entryHostUnidentified: .icmpEntryUnknown
+        case .entryMappingAmbiguous: .icmpMappingAmbiguous
+        case .directRoute: .icmpDirectRoute
+        case .entryNotPermitted: .icmpNotAllowed
+        case .manualEndpointInvalid: .icmpManualInvalid
+        case .socketPermissionDenied: .icmpPermission
+        case .icmpFilteredOrRateLimited: .icmpFiltered
+        case .localOffline: .offline
+        }
+    }
+
+    private var icmpScopeSummary: String {
+        strings(model.settings.icmpProbeMode == .manualAuthorized ? .icmpScopeConfiguredFull : .icmpScopeVerifiedFull)
+    }
+
+    private var icmpAuthorizationSummary: String {
+        let raw = model.settings.authorizedICMPEntryHost ?? ""
+        if IcmpEntryAddress.isValidRemoteIPv4(raw) {
+            return strings(.icmpStatusAuthorized, raw)
+        }
+        return strings(.icmpStatusUnauthorized)
+    }
+
+    private var icmpStatusDetail: String {
+        guard model.settings.isICMPEnabled else { return strings(.icmpDetailDisabled) }
+        switch model.icmpStatus {
+        case .available, .sampling:
+            return strings(.icmpDetailAvailable)
+        case let .unavailable(reason):
+            switch reason {
+            case .disabled: return strings(.icmpDetailDisabled)
+            case .entryHostUnidentified: return strings(.icmpDetailEntryUnknown)
+            case .entryMappingAmbiguous: return strings(.icmpDetailAmbiguous)
+            case .directRoute: return strings(.icmpDetailDirect)
+            case .entryNotPermitted: return strings(.icmpDetailNotPermitted)
+            case .manualEndpointInvalid: return strings(.icmpDetailManualInvalid)
+            case .socketPermissionDenied: return strings(.icmpDetailPermission)
+            case .icmpFilteredOrRateLimited: return strings(.icmpDetailFiltered)
+            case .localOffline: return strings(.icmpDetailOffline)
+            }
         }
     }
 

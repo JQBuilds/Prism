@@ -192,7 +192,9 @@ struct MihomoProxies: Sendable {
         let all: [String]?
         let dialer: String?
         let emptyFallback: String?
-
+        /// Optional literal server metadata exposed by some read-only controllers.
+        /// Never projected into snapshots, logs, diagnostics, or persisted state.
+        let server: String?
     }
 
     private let entries: [Data: Entry]
@@ -208,7 +210,8 @@ struct MihomoProxies: Sendable {
                   let type = entry["type"] as? String else { continue }
             entries[Data(name.utf8)] = Entry(
                 type: type, now: entry["now"] as? String, all: entry["all"] as? [String],
-                dialer: entry["dialer-proxy"] as? String, emptyFallback: entry["emptyFallback"] as? String
+                dialer: entry["dialer-proxy"] as? String, emptyFallback: entry["emptyFallback"] as? String,
+                server: entry["server"] as? String
             )
         }
         self.entries = entries

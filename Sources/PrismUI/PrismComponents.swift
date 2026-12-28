@@ -133,22 +133,37 @@ struct PrismKeyValueRow: View {
 
 struct PrismICMPReading: View {
     let status: IcmpLinkStatus
+    var scope: IcmpMeasurementScope? = nil
     @Environment(\.prismStrings) private var strings
+
+    private var scopeLabel: String? {
+        guard let scope else { return nil }
+        return strings(scope == .verifiedEntry ? .icmpScopeVerified : .icmpScopeConfigured)
+    }
 
     private var reading: (String, String) {
         switch status {
         case let .available(_, loss, _, samples, _):
             if loss.isFinite, (0...1).contains(loss), samples >= IcmpLinkStatus.minimumSampleCount {
-                return (PrismFormat.percent(loss), strings(.icmpSamples, String(samples)))
+                let note = scopeLabel.map {
+                    strings(.icmpSamplesWithScope, String(samples), $0)
+                } ?? strings(.icmpSamples, String(samples))
+                return (PrismFormat.percent(loss), note)
             }
             return (strings(.icmpValue), strings(.insufficient))
         case let .sampling(_, samples, minimum):
+            if let scopeLabel {
+                return (strings(.icmpValue), strings(.icmpSamplingWithScope, String(samples), String(minimum), scopeLabel))
+            }
             return (strings(.icmpValue), strings(.samplingProgress, String(samples), String(minimum)))
         case let .unavailable(reason):
             let label: PrismStrings.Entry = switch reason {
             case .disabled: .icmpDisabled
             case .entryHostUnidentified: .icmpEntryUnknown
+            case .entryMappingAmbiguous: .icmpMappingAmbiguous
+            case .directRoute: .icmpDirectRoute
             case .entryNotPermitted: .icmpNotAllowed
+            case .manualEndpointInvalid: .icmpManualInvalid
             case .socketPermissionDenied: .icmpPermission
             case .icmpFilteredOrRateLimited: .icmpFiltered
             case .localOffline: .offline

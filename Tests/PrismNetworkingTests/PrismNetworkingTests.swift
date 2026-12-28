@@ -624,11 +624,13 @@ private actor SchedulerFixtureEngine: ProbeEngineProtocol {
         let prober = UnprivilegedICMPProber(interval: .milliseconds(60), timeout: .milliseconds(500))
         #expect(await prober.poll(entryIPv4: nil, approvedIPv4: "127.0.0.1", entryID: "loopback") == .unavailable(.entryHostUnidentified))
         #expect(await prober.poll(entryIPv4: "127.0.0.1", approvedIPv4: "127.0.0.2", entryID: "loopback") == .unavailable(.entryNotPermitted))
+        // Loopback is never treated as a remote entry unless an explicit local test opts in.
+        #expect(await prober.poll(entryIPv4: "127.0.0.1", approvedIPv4: "127.0.0.1", entryID: "loopback") == .unavailable(.entryNotPermitted))
         let sharedEpoch = UUID()
         async let serviceA = prober.poll(entryIPv4: "127.0.0.1", approvedIPv4: "127.0.0.1", entryID: "loopback",
-                                         pathEpoch: sharedEpoch)
+                                         pathEpoch: sharedEpoch, allowLoopback: true)
         async let serviceB = prober.poll(entryIPv4: "127.0.0.1", approvedIPv4: "127.0.0.1", entryID: "loopback",
-                                         pathEpoch: sharedEpoch)
+                                         pathEpoch: sharedEpoch, allowLoopback: true)
         let (first, shared) = await (serviceA, serviceB)
         #expect(first == .sampling(entryID: "loopback", sentCount: 1, minSamples: 5))
         #expect(shared == first)
@@ -636,7 +638,7 @@ private actor SchedulerFixtureEngine: ProbeEngineProtocol {
         for _ in 0..<4 {
             try await Task.sleep(for: .milliseconds(70))
             result = await prober.poll(entryIPv4: "127.0.0.1", approvedIPv4: "127.0.0.1", entryID: "loopback",
-                                       pathEpoch: sharedEpoch)
+                                       pathEpoch: sharedEpoch, allowLoopback: true)
         }
         guard case let .available(id, loss, median, count, _) = result else {
             Issue.record("Expected five non-privileged loopback samples; got \(result)")
@@ -644,5 +646,52 @@ private actor SchedulerFixtureEngine: ProbeEngineProtocol {
         }
         #expect(id == "loopback" && count == 5 && loss == 0)
         #expect((median ?? -1) >= 0)
+    }
+
+    @Test func icmpProberReportsFilteredOnlyWhenHTTPSIsReachable() async throws {
+        let silent = UnprivilegedICMPProber(interval: .milliseconds(1), timeout: .milliseconds(1)) { _, _ in .noReply }
+        let epoch = UUID()
+        var filtered: IcmpLinkStatus = .unavailable(.disabled)
+        for _ in 0..<5 {
+            filtered = await silent.poll(
+                entryIPv4: "203.0.113.10", approvedIPv4: "203.0.113.10", entryID: "fixture",
+                pathEpoch: epoch, httpsReachable: true
+            )
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(filtered == .unavailable(.icmpFilteredOrRateLimited))
+
+        await silent.reset()
+        var lossy: IcmpLinkStatus = .unavailable(.disabled)
+        for _ in 0..<5 {
+            lossy = await silent.poll(
+                entryIPv4: "203.0.113.10", approvedIPv4: "203.0.113.10", entryID: "fixture",
+                pathEpoch: epoch, httpsReachable: false
+            )
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        guard case let .available(_, loss, median, count, _) = lossy else {
+            Issue.record("Expected a 100% loss reading without HTTPS evidence; got \(lossy)")
+            return
+        }
+        #expect(count == 5 && loss == 1 && median == nil)
+    }
+
+    @Test func icmpProberRateLimitsAndResetsSamples() async throws {
+        let replies = UnprivilegedICMPProber(interval: .seconds(5), timeout: .milliseconds(1)) { _, _ in .reply(12) }
+        let epoch = UUID()
+        let first = await replies.poll(
+            entryIPv4: "203.0.113.10", approvedIPv4: "203.0.113.10", entryID: "fixture", pathEpoch: epoch
+        )
+        let second = await replies.poll(
+            entryIPv4: "203.0.113.10", approvedIPv4: "203.0.113.10", entryID: "fixture", pathEpoch: epoch
+        )
+        #expect(first == .sampling(entryID: "fixture", sentCount: 1, minSamples: 5))
+        #expect(second == first)
+        await replies.reset()
+        let afterReset = await replies.poll(
+            entryIPv4: "203.0.113.10", approvedIPv4: "203.0.113.10", entryID: "fixture", pathEpoch: epoch
+        )
+        #expect(afterReset == first)
     }
 }

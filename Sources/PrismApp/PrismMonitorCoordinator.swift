@@ -68,6 +68,7 @@ final class PrismMonitorCoordinator {
     private var refreshingServices = Set<ServiceID>()
     private var highFrequencyUntil: ContinuousClock.Instant?
     private var icmpEpoch = UUID()
+    private var icmpResolutionKey: String?
     private var entryVerifiedReachable = false
     private var lastRetention = Date.distantPast
 
@@ -528,13 +529,25 @@ final class PrismMonitorCoordinator {
 
     private func resetICMP() async {
         icmpEpoch = UUID()
+        icmpResolutionKey = nil
         icmpLoop?.cancel()
         icmpLoop = nil
         entryVerifiedReachable = false
+        let settings = model.settings
         let next: IcmpLinkStatus
-        if path?.isOnline == false { next = .unavailable(.localOffline) }
-        else if model.settings.isICMPEnabled { next = .unavailable(.entryHostUnidentified) }
-        else { next = .unavailable(.disabled) }
+        if path?.isOnline == false {
+            next = .unavailable(.localOffline)
+        } else if settings.isICMPEnabled {
+            if settings.icmpProbeMode == .manualAuthorized,
+               IcmpEntryAddress.normalizedRemoteIPv4(settings.authorizedICMPEntryHost ?? "") == nil {
+                next = .unavailable(.manualEndpointInvalid)
+            } else {
+                next = .unavailable(.entryHostUnidentified)
+            }
+        } else {
+            next = .unavailable(.disabled)
+        }
+        if model.icmpScope != nil { model.icmpScope = nil }
         if model.icmpStatus != next { model.icmpStatus = next }
         await icmp.reset()
         startICMPLoop()
@@ -552,37 +565,52 @@ final class PrismMonitorCoordinator {
 
     private func pollICMP() async {
         guard canProbe, !jobs.isEmpty else { return }
-        let approved = model.settings.authorizedICMPEntryHost.flatMap(Self.remoteEntryAddress)
-        // Only a literal configured transport hop provides evidence of an entry.
-        // A controller's node name or a destination from /connections cannot establish it.
-        let entries = jobs.values.compactMap { job -> IPv4Address? in
-            switch job.transport {
-            case let .httpConnect(host, _), let .socks5(host, _): Self.remoteEntryAddress(host)
-            case .systemObservation: nil
-            }
-        }
-        let entry = entries.count == jobs.count && Set(entries).count == 1 ? entries.first : nil
         let epoch = icmpEpoch
-        let status = await icmp.poll(
-            entryIPv4: entry?.debugDescription, approvedIPv4: approved?.debugDescription,
-            entryID: "approved-entry", pathEpoch: epoch, httpsReachable: entryVerifiedReachable
-        )
+        let settings = model.settings
+        let transports = jobs.values.map(\.transport)
+        let controllerEntry: IcmpControllerEntry
+        if let inspector {
+            controllerEntry = await inspector.icmpEntryResolution()
+        } else {
+            controllerEntry = .unavailable(.entryHostUnidentified)
+        }
         guard icmpEpoch == epoch, canProbe, !Task.isCancelled else { return }
+        let resolution = PrismICMPEntryPolicy.resolve(
+            mode: settings.icmpProbeMode,
+            enabled: settings.isICMPEnabled,
+            online: path?.isOnline != false,
+            authorizedHost: settings.authorizedICMPEntryHost,
+            transports: transports,
+            controllerEntry: controllerEntry
+        )
+        var pollEpoch = epoch
+        if icmpResolutionKey != resolution.sampleKey {
+            await icmp.reset()
+            guard icmpEpoch == epoch, canProbe, !Task.isCancelled else { return }
+            pollEpoch = UUID()
+            icmpEpoch = pollEpoch
+            icmpResolutionKey = resolution.sampleKey
+            entryVerifiedReachable = false
+        }
+        let status: IcmpLinkStatus
+        if let reason = resolution.unavailable {
+            status = .unavailable(reason)
+        } else {
+            status = await icmp.poll(
+                entryIPv4: resolution.entryIPv4,
+                approvedIPv4: resolution.approvedIPv4,
+                entryID: resolution.entryID,
+                pathEpoch: pollEpoch,
+                httpsReachable: entryVerifiedReachable
+            )
+        }
+        guard icmpEpoch == pollEpoch, canProbe, !Task.isCancelled else { return }
+        let scope = resolution.isResolved ? resolution.scope : nil
+        if model.icmpScope != scope { model.icmpScope = scope }
         if model.icmpStatus != status {
             model.icmpStatus = status
             await updateDiagnostics()
         }
-    }
-
-    /// A local loopback proxy (`127.0.0.1:7890`) is the app's own hop, not a
-    /// remote entry address, so it can never establish or authorize the first
-    /// network hop observed by ICMP.
-    private nonisolated static func remoteEntryAddress(_ host: String) -> IPv4Address? {
-        let normalized = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard normalized != "localhost", normalized != "::1", normalized != "0:0:0:0:0:0:0:1",
-              let address = IPv4Address(normalized), address.rawValue.first != 127
-        else { return nil }
-        return address
     }
 
     private nonisolated static func installationKey(in store: any KeychainSecretStoreProtocol) async throws -> SymmetricKey {
@@ -799,7 +827,9 @@ extension PrismMonitorCoordinator {
                 resetOfficialHistoryProjection()
             }
         }
-        if previous.isICMPEnabled != settings.isICMPEnabled || previous.allowedICMPEntryHost != settings.allowedICMPEntryHost {
+        if previous.isICMPEnabled != settings.isICMPEnabled
+            || previous.allowedICMPEntryHost != settings.allowedICMPEntryHost
+            || previous.icmpProbeMode != settings.icmpProbeMode {
             Task { [weak self] in await self?.resetICMP() }
         }
         if previous.isEnergySavingEnabled != settings.isEnergySavingEnabled {
@@ -828,6 +858,9 @@ extension PrismMonitorCoordinator {
                 self.requestReconcile(snapshot: true)
             }
         } else {
+            if previous.enabledServices != settings.enabledServices {
+                Task { [weak self] in await self?.inspector?.updateSettings(settings) }
+            }
             requestReconcile(snapshot: previous.enabledServices != settings.enabledServices)
         }
         saveSettings()

@@ -9,9 +9,11 @@ public actor UnprivilegedICMPProber {
         let pathEpoch: UUID?
     }
 
-    private enum EchoResult: Sendable {
+    enum EchoResult: Sendable {
         case reply(Double), noReply, socketError, cancelled
     }
+
+    typealias Echo = @Sendable (IPv4Address, Duration) async -> EchoResult
 
     private struct Observations {
         let id: String
@@ -34,21 +36,31 @@ public actor UnprivilegedICMPProber {
     private let interval: Duration
     private let timeout: Duration
     private let windowSize = 20
+    private let echo: Echo
 
     public init(interval: Duration = IcmpLinkStatus.defaultProbeInterval, timeout: Duration = .seconds(1)) {
+        self.init(interval: interval, timeout: timeout) { address, timeout in
+            await Task.detached(priority: .utility) { Self.echo(address, timeout: timeout) }.value
+        }
+    }
+
+    init(interval: Duration = IcmpLinkStatus.defaultProbeInterval, timeout: Duration = .seconds(1),
+         echo: @escaping Echo) {
         self.interval = max(.milliseconds(1), interval)
         self.timeout = max(.milliseconds(1), min(.seconds(5), timeout))
+        self.echo = echo
     }
 
     /// Pass the *observed first-hop* IPv4 and the separately approved IPv4.
     /// The caller verifies the network path and uses a shared path epoch across
     /// services on that entry. The entry ID is opaque and can go into history.
     public func poll(entryIPv4: String?, approvedIPv4: String?, entryID: String, pathEpoch: UUID? = nil,
-                     httpsReachable: Bool = false, enabled: Bool = true, isOnline: Bool = true) async -> IcmpLinkStatus {
+                     httpsReachable: Bool = false, enabled: Bool = true, isOnline: Bool = true,
+                     allowLoopback: Bool = false) async -> IcmpLinkStatus {
         guard enabled else { return .unavailable(.disabled) }
         guard isOnline else { return .unavailable(.localOffline) }
         guard let entryIPv4, let address = IPv4Address(entryIPv4) else { return .unavailable(.entryHostUnidentified) }
-        guard let approvedIPv4, IPv4Address(approvedIPv4) == address, Self.isUnicast(address)
+        guard let approvedIPv4, IPv4Address(approvedIPv4) == address, Self.isUnicast(address, allowLoopback: allowLoopback)
         else { return .unavailable(.entryNotPermitted) }
 
         let entry = Entry(address: address, pathEpoch: pathEpoch)
@@ -73,7 +85,8 @@ public actor UnprivilegedICMPProber {
         let timeout = timeout
         // Only one socket is active. Short poll slices check cancellation while
         // keeping the file descriptor owned by the worker that opened it.
-        let probe = Task.detached(priority: .utility) { Self.echo(address, timeout: timeout) }
+        let echo = self.echo
+        let probe = Task.detached(priority: .utility) { await echo(address, timeout) }
         let flight = Flight(id: UUID(), entry: entry, probe: probe)
         self.flight = flight
         let result = await probe.value
@@ -137,9 +150,12 @@ public actor UnprivilegedICMPProber {
                           rttP50Ms: median, sampleCount: count, updatedAt: updatedAt)
     }
 
-    private static func isUnicast(_ address: IPv4Address) -> Bool {
+    private static func isUnicast(_ address: IPv4Address, allowLoopback: Bool) -> Bool {
         guard let first = address.rawValue.first else { return false }
-        return first > 0 && first < 224
+        if first == 127 { return allowLoopback }
+        if first == 0 || first >= 224 { return false }
+        if first == 169, address.rawValue.dropFirst().first == 254 { return false }
+        return true
     }
 
     private static func echo(_ address: IPv4Address, timeout: Duration) -> EchoResult {
