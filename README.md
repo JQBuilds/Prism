@@ -7,7 +7,7 @@ Prism 是一款原生 macOS 菜单栏应用，专注于两件相互独立、互�
 
 Prism 不是代理客户端，也不修改任何代理配置、系统代理、TUN、DNS、IPv6 或系统路由。所有测量、统计与历史存储均在本地完成，无云端遥测或追踪。
 
-> 当前发布候选版本：**Prism 1.2.0 (build 5)** · 目标仓库：`JQBuilds/Prism` · 架构：`arm64`
+> 当前发布候选版本：**Prism 1.2.2 (build 7)** · 目标仓库：`JQBuilds/Prism` · 架构：`arm64`
 
 ---
 
@@ -16,7 +16,7 @@ Prism 不是代理客户端，也不修改任何代理配置、系统代理、TU
 - **极简黑白几何 Prism 标志**：重构为统一轮廓的 3D 三棱镜几何标志（亮面实心 + 暗面负空间切面），在 16–18 pt 菜单栏尺寸下依然清晰可辨。App `.icns`、弹窗左上角图标与菜单栏模板图标共用同一套确定性矢量几何；菜单栏使用 `isTemplate = true` 自动适配系统明暗外观与选中反白。
 - **贴齐菜单栏底线的浮动面板**：StatusItem 面板模拟 macOS 系统声音菜单样式，无锚点箭头，顶部贴齐菜单栏底线（消除约 6 pt / 12 px@2x 空隙），自图标向右下展开并向屏幕边缘夹紧；详页切换、加载态、实时刷新、窄屏、非主屏、自动隐藏菜单栏及转屏/分辨率变化时保持几何稳定不漂移。
 - **系统声音菜单比例排版**：保持既有分区与无卡片连续 Liquid Glass 表面，统一字体层级（主标题 15 pt semibold、正文与核心读数 13 pt、分组标题与辅助信息 11–12 pt）、14 pt 外边距对齐、基线及右列数字宽度。
-- **软件更新自动检查与安全签名策略**：默认对 `JQBuilds/Prism` 每日自动检查更新（可在设置中关闭，也支持手动检查），具备严格的语义化版本比较、HTTPS 来源白名单、SHA-256 校验与代码签名校验；检查失败不会影响当前运行的监测程序。鉴于当前构建未持有 Apple Developer ID 签名与公证，已禁用下载后自动替换，发现新版本时引导前往 GitHub Releases 手动下载并核对 `SHA256SUMS.txt`。
+- **软件内更新**：默认对 `JQBuilds/Prism` 每日自动检查更新（可在设置中关闭，也支持右键菜单或设置页手动检查），具备严格的语义化版本比较与 HTTPS 来源白名单；发现新版本后在面板与“设置 → 关于 → 软件更新”中展示版本号与更新说明，可一键下载并安装。安装包先经 SHA-256、受限解压与代码签名策略校验，再由独立助手替换 `.app` 并自动重新启动；检查失败或网络异常不会影响监测主流程，当前设置、历史数据与钥匙串保持不变。
 
 ---
 
@@ -80,8 +80,8 @@ rm -rf /tmp/Prism.iconset
 打包完成后会在 `dist/` 生成并校验以下交付物：
 
 - `dist/Prism.app`
-- `dist/Prism-1.2.0-macOS-arm64.dmg`
-- `dist/Prism-1.2.0-macOS-arm64.zip`
+- `dist/Prism-1.2.2-macOS-arm64.dmg`
+- `dist/Prism-1.2.2-macOS-arm64.zip`
 - `dist/SHA256SUMS.txt`
 
 验证校验和：
@@ -100,19 +100,17 @@ rm -rf /tmp/Prism.iconset
 - 默认开启每日自动检查更新，用户可随时关闭开关，也可通过右键菜单或“关于”页手动触发“检查更新”。
 - 仅允许访问白名单 HTTPS 域名（`api.github.com`、`github.com`、`objects.githubusercontent.com`、`release-assets.githubusercontent.com`），跳过 draft / prerelease，使用严格语义化版本比较；网络或接口异常不影响监测主流程。
 
-### 签名与自动替换限制
+### 下载、校验与安装策略
 
-安全的“下载后自动替换应用”要求同时满足以下前提：
+1. **来源与完整性**：仅从白名单 HTTPS 域名下载发布包与 `SHA256SUMS.txt`，先核对压缩包的 SHA-256，再在私有临时目录中受限解压并逐项检查条目（拒绝越界符号链接与异常文件类型）。
+2. **签名与身份**：
+   - 当前应用为 **Apple Developer ID Application** 签名时，候选安装包必须同为 Developer ID 签名、`TeamIdentifier` 一致、Bundle ID 一致、版本严格更新，并通过只读 Gatekeeper 校验（`spctl --assess --type execute`）；
+   - 当前应用为 **ad-hoc 签名（`-`）** 的已打包 `.app` 时，候选安装包必须严格通过 `codesign` 校验，且为同 Bundle ID 的 ad-hoc 构建，或已公证的 Developer ID 构建，版本严格更新；
+   - 未打包运行（如 `swift run`）或签名无法验证时，不执行自动替换，界面回退为 **“前往 GitHub 下载”**。
+3. **安装与数据保留**：安装仅替换已安装的 `Prism.app` 包体，不修改 `~/Library/Application Support/Prism/` 中的历史数据、`UserDefaults` 设置与钥匙串凭据；替换前将旧版本移动到备份目录，替换失败自动回滚，成功后自动重新启动新版本并清理备份。
+4. 全程**不清除 `com.apple.quarantine`**、**不绕过 Gatekeeper**；临时下载与暂存文件位于 `Application Support/Prism/Updates/`，不会触碰用户数据。
 
-1. 当前运行的应用与新版本安装包均使用同一有效的 **Apple Developer ID Application** 证书签名（非 ad-hoc，且 `TeamIdentifier` 一致）；
-2. 新版本安装包通过 **Apple 公证（Notarization）** 及只读 Gatekeeper 校验（`spctl --assess --type execute`），全程**不清除 `com.apple.quarantine`**、**不绕过 Gatekeeper**。
-
-**当前状态**：本机发布候选构建使用本地 **ad-hoc 签名（`-`）**，未持有 Apple Developer ID 证书，也未经 Apple 公证。因此：
-
-- Prism 已在代码层强制禁用自动下载替换，不存在任何未验证签名的下载执行链；
-- 检测到新版本后，界面提供 **“前往 GitHub 下载”**，由用户在 GitHub Releases 手动下载 DMG/ZIP 并核对 `SHA256SUMS.txt`；
-- 待后续具备正式 Developer ID 证书与公证流程后，再启用经完整签名与公证验证的安全自动安装。
-- 在其他 Mac 上首次打开 ad-hoc 构建时，macOS Gatekeeper 可能提示“无法验证开发者”，这是预期安全行为。
+**当前状态**：本机发布候选构建使用本地 **ad-hoc 签名（`-`）**，未持有 Apple Developer ID 证书，也未经 Apple 公证。因此自动安装仅接受通过 SHA-256 与 `codesign` 严格校验的同类别安装包（或已公证的 Developer ID 构建）；在其他 Mac 上首次打开 ad-hoc 构建时，macOS Gatekeeper 可能提示“无法验证开发者”，这是预期安全行为。
 
 ---
 
@@ -123,7 +121,7 @@ Prism-Public-Release/
 ├── Package.swift                  # SwiftPM 清单（Swift 6.2，macOS 26+）
 ├── README.md                      # 项目说明、更新与签名策略、构建与发布流程
 ├── Resources/
-│   ├── Info.plist                 # Bundle 配置（v1.2.0, build 5, JQBuilds/Prism）
+│   ├── Info.plist                 # Bundle 配置（v1.2.2, build 7, JQBuilds/Prism）
 │   └── AppIcon.icns               # 极简黑白几何三棱镜应用图标
 ├── Scripts/
 │   ├── GenerateAppIcon.swift      # 确定性矢量图标构建脚本（与 PrismBrandMark 同源几何）

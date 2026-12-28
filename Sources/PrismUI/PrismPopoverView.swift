@@ -233,6 +233,9 @@ public struct PrismPopoverView: View {
                     .foregroundStyle(.secondary)
             }
             header(health: health)
+            if case let .available(release) = model.updateState {
+                updateBanner(release)
+            }
             Picker(strings.localized("主面板", "Panel"), selection: Binding(
                 get: { model.selectedMainTab }, set: model.selectMainTab
             )) {
@@ -247,6 +250,28 @@ public struct PrismPopoverView: View {
         .padding(.horizontal, 14)
         .padding(.top, 12)
         .padding(.bottom, 4)
+    }
+
+    private func updateBanner(_ release: PrismReleaseInfo) -> some View {
+        Button {
+            model.requestedSettingsSection = .about
+            model.actions.onOpenSettings()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.down.circle.fill")
+                Text(strings(.updateAvailablePrompt, release.tagName))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(strings(.updatePromptAction))
+            }
+            .font(.system(size: 11.5, weight: .medium))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(Color.accentColor.opacity(0.14), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(strings(.updateAvailablePrompt, release.tagName) + ", " + strings(.updatePromptAction))
     }
 
     @ViewBuilder

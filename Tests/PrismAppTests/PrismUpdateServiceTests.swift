@@ -48,7 +48,7 @@ private final class ReleaseHTTPFixture: URLProtocol, @unchecked Sendable {
     #expect(try await service.latestRelease(in: repository, using: .systemObservation) == nil)
 }
 
-@Test func adHocSignedAppIsMarkedManualGitHubDownloadOnly() throws {
+@Test func adHocSignedAppCanInstallUpdatesWhileUnpackagedBuildStaysManual() throws {
     let files = FileManager.default
     let root = files.temporaryDirectory.appending(path: UUID().uuidString)
     try files.createDirectory(at: root, withIntermediateDirectories: false)
@@ -56,8 +56,8 @@ private final class ReleaseHTTPFixture: URLProtocol, @unchecked Sendable {
 
     let app = try createAdHocSignedApp(in: root, version: "1.2.0")
     let trust = PrismUpdateService.evaluateRunningAppTrust(bundleURL: app)
-    #expect(trust == .manualGitHubDownloadOnly(reason: .adHocOrUnsignedBuild))
-    #expect(!trust.allowsAutomaticInstall)
+    #expect(trust == .adHocSigned)
+    #expect(trust.allowsAutomaticInstall)
 
     let unpackaged = PrismUpdateService.evaluateRunningAppTrust(bundleURL: root)
     #expect(unpackaged == .manualGitHubDownloadOnly(reason: .unpackagedBuild))
@@ -118,14 +118,32 @@ private final class ReleaseHTTPFixture: URLProtocol, @unchecked Sendable {
 
     let current = try #require(PrismSemanticVersion("1.2.0"))
 
-    // 1. Running app is ad-hoc signed -> refuses automatic install immediately, returns manual GitHub download.
+    // 1. Running app is ad-hoc signed and the release archive carries a matching ad-hoc signature,
+    //    a newer version, the same bundle ID, and a matching SHA-256 -> verified and staged for install.
     let adHocOutcome = try await service.verifyReleaseArchive(
         release,
         currentVersion: current,
-        runningAppTrust: .manualGitHubDownloadOnly(reason: .adHocOrUnsignedBuild),
+        runningAppTrust: .adHocSigned,
         using: .systemObservation
     )
-    #expect(adHocOutcome == .manualDownloadOnly(.developerIDSigningRequired(.adHocOrUnsignedBuild)))
+    guard case let .verifiedArchive(stagedApp, teamID, isAdHoc, version) = adHocOutcome else {
+        Issue.record("Expected a verified archive, got \(adHocOutcome)")
+        return
+    }
+    #expect(teamID == nil)
+    #expect(isAdHoc)
+    #expect(version == PrismSemanticVersion("1.3.0"))
+    #expect(FileManager.default.fileExists(atPath: stagedApp.appending(path: "Contents/Info.plist").path))
+    try? FileManager.default.removeItem(at: stagedApp.deletingLastPathComponent())
+
+    // 1b. An unpackaged build still falls back to a manual GitHub download.
+    let manualOutcome = try await service.verifyReleaseArchive(
+        release,
+        currentVersion: current,
+        runningAppTrust: .manualGitHubDownloadOnly(reason: .unpackagedBuild),
+        using: .systemObservation
+    )
+    #expect(manualOutcome == .manualDownloadOnly(.developerIDSigningRequired(.unpackagedBuild)))
 
     // 2. Even if running app were Developer ID signed, an ad-hoc signed candidate archive MUST be rejected.
     let progress = Mutex<[Double?]>([])

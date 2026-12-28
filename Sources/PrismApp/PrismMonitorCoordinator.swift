@@ -95,6 +95,7 @@ final class PrismMonitorCoordinator {
         appliedSettings = settings
         model = PrismUIModel(settings: settings, notificationOptions: options)
         model.updateTrustStatus = PrismUpdateService.evaluateRunningAppTrust()
+        PrismUpdateService.cleanupStaleUpdateFiles()
         if model.updateRepository == nil { model.updateState = .notConfigured }
         model.icmpStatus = .unavailable(settings.isICMPEnabled ? .entryHostUnidentified : .disabled)
         bindActions()
@@ -1243,13 +1244,82 @@ extension PrismMonitorCoordinator {
 
     private func installUpdate(_ release: PrismReleaseInfo) {
         guard !isStopped, !isParallelLaunch, updateTask == nil, model.updateState == .available(release) else { return }
-        if case let .manualGitHubDownloadOnly(restriction) = model.updateTrustStatus {
-            presentManualUpdate(release, file: nil, reason: .developerIDSigningRequired(restriction))
+        guard model.updateTrustStatus.allowsAutomaticInstall else {
+            if case let .manualGitHubDownloadOnly(restriction) = model.updateTrustStatus {
+                presentManualUpdate(release, file: nil, reason: .developerIDSigningRequired(restriction))
+            } else {
+                presentManualUpdate(release, file: nil, reason: .developerIDSigningRequired(.missingDeveloperIDAuthority))
+            }
             return
         }
-        // Safe in-place replacement is intentionally deferred until a Developer ID
-        // Application certificate and Apple notarization pipeline are configured.
-        presentManualUpdate(release, file: nil, reason: .developerIDSigningRequired(.missingDeveloperIDAuthority))
+        let rawVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+        guard let current = PrismSemanticVersion(rawVersion) else {
+            model.updateState = .failed(updateErrorMessage(PrismUpdateService.Failure.invalidVersion))
+            return
+        }
+
+        let id = UUID()
+        model.updateState = .downloading(release, progress: nil)
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer { if self.updateTask?.id == id { self.updateTask = nil } }
+            var stagingDirectory: URL?
+            do {
+                let transport = try await self.updateTransport(for: release.zipAssetURL ?? release.htmlURL)
+                let result = try await self.updates.verifyReleaseArchive(
+                    release,
+                    currentVersion: current,
+                    runningAppTrust: self.model.updateTrustStatus,
+                    using: transport,
+                    onProgress: { [weak self] progress in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.updateTask?.id == id,
+                                  case .downloading = self.model.updateState else { return }
+                            self.model.updateState = .downloading(release, progress: progress)
+                        }
+                    },
+                    onVerifying: { [weak self] in
+                        await MainActor.run {
+                            guard let self, self.updateTask?.id == id,
+                                  case .downloading = self.model.updateState else { return }
+                            self.model.updateState = .verifying(release)
+                        }
+                    }
+                )
+                guard self.updateTask?.id == id, !Task.isCancelled else {
+                    if case let .verifiedArchive(stagedApp, _, _, _) = result {
+                        try? FileManager.default.removeItem(at: stagedApp.deletingLastPathComponent())
+                    }
+                    return
+                }
+                switch result {
+                case .manualDownloadOnly(let reason):
+                    self.presentManualUpdate(release, file: nil, reason: reason)
+                case .verifiedArchive(let stagedApp, _, _, _):
+                    stagingDirectory = stagedApp.deletingLastPathComponent()
+                    self.model.updateState = .installing(release)
+                    do {
+                        try PrismUpdateInstaller.scheduleInstall(stagedApp: stagedApp)
+                    } catch {
+                        if let stagingDirectory { try? FileManager.default.removeItem(at: stagingDirectory) }
+                        self.model.updateState = .readyManualInstall(
+                            release, downloadedFileURL: nil, reason: self.updateErrorMessage(error)
+                        )
+                        return
+                    }
+                    // The helper waits for this process to exit, swaps the app
+                    // bundle, and relaunches the new version. User settings and
+                    // history live outside the bundle and are preserved.
+                    DispatchQueue.main.async { NSApp.terminate(nil) }
+                }
+            } catch is CancellationError {
+                if let stagingDirectory { try? FileManager.default.removeItem(at: stagingDirectory) }
+            } catch {
+                guard self.updateTask?.id == id else { return }
+                self.model.updateState = .failed(self.updateErrorMessage(error))
+            }
+        }
+        updateTask = (id, task, false)
     }
 
     private func presentManualUpdate(
@@ -1290,6 +1360,23 @@ extension PrismMonitorCoordinator {
             localized("当前配置的代理不可用。请检查 Prism 的代理设置。", "The configured proxy is unavailable. Check Prism’s proxy settings.")
         case PrismUpdateService.Failure.invalidVersion, PrismGitHubReleaseParser.ParseError.invalidVersion:
             localized("无法识别更新版本号。", "The update version could not be recognized.")
+        case PrismUpdateInstaller.InstallError.notPackagedApp:
+            localized("当前不是已安装的 Prism.app，无法在软件内替换。请前往 GitHub Releases 下载。", "This instance is not a packaged Prism.app, so it cannot be replaced in place. Download the update from GitHub Releases.")
+        case PrismUpdateInstaller.InstallError.destinationNotWritable:
+            localized("没有写入应用程序所在目录的权限，无法自动安装。请前往 GitHub Releases 手动下载并拖入“应用程序”。", "Prism cannot write to the folder containing the app, so automatic installation is unavailable. Download manually from GitHub Releases and move it to Applications.")
+        case PrismUpdateInstaller.InstallError.invalidStagedApp, PrismUpdateInstaller.InstallError.helperFailedToLaunch:
+            localized("无法启动更新安装程序，请稍后重试或前往 GitHub Releases 下载。", "The update installer could not be started. Try again later or download from GitHub Releases.")
+        case let urlError as URLError:
+            switch urlError.code {
+            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff:
+                localized("当前网络不可用，请检查网络连接后重试。", "The network is unavailable. Check your connection and try again.")
+            case .timedOut:
+                localized("更新请求超时，请稍后重试。", "The update request timed out. Try again later.")
+            case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
+                localized("无法连接 GitHub，请检查网络或代理设置后重试。", "Could not reach GitHub. Check your network or proxy settings and try again.")
+            default:
+                localized("网络请求失败，请检查网络或稍后重试。", "The network request failed. Check your connection or try again later.")
+            }
         default:
             localized("更新请求未能完成。请检查网络或稍后重试。", "The update request could not be completed. Check your connection or try again later.")
         }

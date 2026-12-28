@@ -910,22 +910,34 @@ func aboutPageRendersSoftwareUpdateStates(language: InterfaceLanguagePreference)
     let english = language == .english
     #expect(strings(.softwareUpdates) == (english ? "Software Updates" : "软件更新"))
     #expect(strings(.updateDownloadOnGitHub) == (english ? "Download on GitHub" : "前往 GitHub 下载"))
-    #expect(strings(.updateManualSigningNote).contains("Developer ID"))
+    #expect(strings(.updateManualSigningNote).contains("Prism.app"))
+    #expect(strings(.updateInstallNote).contains("SHA-256"))
+    #expect(strings(.updateInstall) == (english ? "Download & Install" : "下载并安装更新"))
     #expect(strings(.updateCurrent) == (english ? "You’re up to date" : "已是最新版本"))
     #expect(strings(.updateConfigure).contains("owner/repo"))
     #expect(strings(.updateCheck) == (english ? "Check for Updates" : "检查更新"))
     #expect(PrismUIModel().defaultUpdateRepository == "JQBuilds/Prism")
 
-    for state in [PrismUpdateState.notConfigured, .upToDate(currentVersion: "1.1.1", checkedAt: .now), .available(release)] {
-        model.updateState = state
-        model.requestedSettingsSection = .about
-        let settings = NSHostingView(rootView: PrismSettingsView(model: model))
-        settings.frame = NSRect(
-            x: 0, y: 0, width: PrismPresentation.settingsWidth, height: PrismPresentation.settingsHeight
-        )
-        settings.layoutSubtreeIfNeeded()
-        #expect(settings.bounds.size.width == PrismPresentation.settingsWidth)
-        #expect(settings.fittingSize.height > 0)
+    let states: [PrismUpdateState] = [
+        .notConfigured, .idle, .checking, .upToDate(currentVersion: "1.1.1", checkedAt: .now),
+        .available(release), .downloading(release, progress: 0.5), .downloading(release, progress: nil),
+        .verifying(release), .installing(release),
+        .readyManualInstall(release, downloadedFileURL: nil, reason: "Manual fallback"),
+        .failed("Network unavailable"),
+    ]
+    for trust in [PrismUpdateTrustStatus.adHocSigned, .manualGitHubDownloadOnly(reason: .unpackagedBuild)] {
+        model.updateTrustStatus = trust
+        for state in states {
+            model.updateState = state
+            model.requestedSettingsSection = .about
+            let settings = NSHostingView(rootView: PrismSettingsView(model: model))
+            settings.frame = NSRect(
+                x: 0, y: 0, width: PrismPresentation.settingsWidth, height: PrismPresentation.settingsHeight
+            )
+            settings.layoutSubtreeIfNeeded()
+            #expect(settings.bounds.size.width == PrismPresentation.settingsWidth)
+            #expect(settings.fittingSize.height > 0)
+        }
     }
 }
 

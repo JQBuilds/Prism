@@ -172,6 +172,55 @@ private func releaseJSON(draft: Bool = false, prerelease: Bool = false, canonica
         ) == .requireManualGitHubDownload(reason: .candidateAdHocOrNotDeveloperID)
     )
 
+    // An ad-hoc signed packaged app may install a matching ad-hoc signed candidate.
+    #expect(
+        PrismUpdateInstallPolicy.evaluate(
+            runningAppTrust: .adHocSigned, candidate: adHocCandidate,
+            expectedBundleIdentifier: bundleID, currentVersion: current, releaseVersion: next
+        ) == .allowVerifiedAutomaticReplacement
+    )
+    // It may also upgrade to a properly notarized Developer ID build of the same app.
+    #expect(
+        PrismUpdateInstallPolicy.evaluate(
+            runningAppTrust: .adHocSigned, candidate: validCandidate,
+            expectedBundleIdentifier: bundleID, currentVersion: current, releaseVersion: next
+        ) == .allowVerifiedAutomaticReplacement
+    )
+    // Unnotarized, wrongly identified, or non-newer candidates are rejected for ad-hoc hosts too.
+    let unnotarizedDevIDCandidate = PrismCodeSignatureInspection(
+        isStrictlyValid: true, isAdHoc: false, isDeveloperIDApplication: true,
+        teamID: "TEAM123456", bundleIdentifier: bundleID, shortVersion: next,
+        passesGatekeeperAssessment: false
+    )
+    #expect(
+        PrismUpdateInstallPolicy.evaluate(
+            runningAppTrust: .adHocSigned, candidate: unnotarizedDevIDCandidate,
+            expectedBundleIdentifier: bundleID, currentVersion: current, releaseVersion: next
+        ) == .requireManualGitHubDownload(reason: .candidateAdHocOrNotDeveloperID)
+    )
+    let wrongBundleAdHoc = PrismCodeSignatureInspection(
+        isStrictlyValid: true, isAdHoc: true, isDeveloperIDApplication: false,
+        teamID: nil, bundleIdentifier: "com.example.Other", shortVersion: next,
+        passesGatekeeperAssessment: false
+    )
+    #expect(
+        PrismUpdateInstallPolicy.evaluate(
+            runningAppTrust: .adHocSigned, candidate: wrongBundleAdHoc,
+            expectedBundleIdentifier: bundleID, currentVersion: current, releaseVersion: next
+        ) == .requireManualGitHubDownload(reason: .bundleIdentifierMismatch)
+    )
+    let sameVersionAdHoc = PrismCodeSignatureInspection(
+        isStrictlyValid: true, isAdHoc: true, isDeveloperIDApplication: false,
+        teamID: nil, bundleIdentifier: bundleID, shortVersion: current,
+        passesGatekeeperAssessment: false
+    )
+    #expect(
+        PrismUpdateInstallPolicy.evaluate(
+            runningAppTrust: .adHocSigned, candidate: sameVersionAdHoc,
+            expectedBundleIdentifier: bundleID, currentVersion: current, releaseVersion: current
+        ) == .requireManualGitHubDownload(reason: .versionNotNewer)
+    )
+
     let wrongTeam = PrismCodeSignatureInspection(
         isStrictlyValid: true, isAdHoc: false, isDeveloperIDApplication: true,
         teamID: "OTHER99999", bundleIdentifier: bundleID, shortVersion: next,

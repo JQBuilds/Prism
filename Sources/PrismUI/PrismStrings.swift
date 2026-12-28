@@ -196,9 +196,20 @@ struct PrismStrings: Sendable {
         static let updateDownloadOnGitHub = Entry(zh: "前往 GitHub 下载", en: "Download on GitHub")
         static let updateViewOnGitHub = Entry(zh: "在 GitHub 查看", en: "View on GitHub")
         static let updateManualSigningNote = Entry(
-            zh: "当前版本未持有 Apple Developer ID 签名与公证，已禁用下载后自动替换。发现新版本时请前往 GitHub Releases 下载并核对 SHA256SUMS。",
-            en: "This build is not signed with an Apple Developer ID certificate and notarized, so automatic in-place replacement is disabled. Download updates from GitHub Releases and verify SHA256SUMS."
+            zh: "当前实例不是已安装的 Prism.app，无法在软件内自动替换。请前往 GitHub Releases 下载并核对 SHA256SUMS。",
+            en: "This instance is not a packaged Prism.app, so automatic in-place replacement is unavailable. Download updates from GitHub Releases and verify SHA256SUMS."
         )
+        static let updateInstallNote = Entry(
+            zh: "更新包会先通过 SHA-256 与代码签名校验，再替换应用并自动重新启动；当前设置、历史数据与钥匙串均会保留。",
+            en: "Updates are verified with SHA-256 and code-signature checks before the app is replaced and relaunched. Settings, history, and keychain items are preserved."
+        )
+        static let updateNotes = Entry(zh: "更新说明", en: "Release Notes")
+        static let updateAvailablePrompt = Entry(zh: "新版本 %@ 可用", en: "Version %@ is available")
+        static let updatePromptAction = Entry(zh: "查看更新", en: "View update")
+        static let updateVersionTransition = Entry(zh: "当前版本 %@ → 新版本 %@", en: "Current %@ → New %@")
+        static let updateDownloadingVersion = Entry(zh: "正在下载更新 %@…", en: "Downloading update %@…")
+        static let updateVerifyingVersion = Entry(zh: "正在校验更新 %@…", en: "Verifying update %@…")
+        static let updateInstallingVersion = Entry(zh: "正在安装 %@ 并重新启动…", en: "Installing %@ and restarting…")
         static let updateDownloading = Entry(zh: "正在下载更新…", en: "Downloading update…")
         static let updateVerifying = Entry(zh: "正在校验更新…", en: "Verifying update…")
         static let updateInstalling = Entry(zh: "正在安装并重新启动…", en: "Installing and restarting…")

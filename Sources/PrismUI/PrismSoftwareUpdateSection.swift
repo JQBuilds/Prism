@@ -14,6 +14,9 @@ struct PrismSoftwareUpdateSection: View {
     private var validDraft: Bool {
         repositoryDraft.isEmpty || PrismUpdateRepository(repositoryDraft) != nil
     }
+    private var currentVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+    }
 
     var body: some View {
         Section(strings(.softwareUpdates)) {
@@ -40,7 +43,13 @@ struct PrismSoftwareUpdateSection: View {
                     model.updateSettings(newSettings)
                 }
             ))
-            if !model.updateTrustStatus.allowsAutomaticInstall {
+            .disabled(model.updateState.isBusy)
+            if model.updateTrustStatus.allowsAutomaticInstall {
+                Text(strings(.updateInstallNote))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
                 Text(strings(.updateManualSigningNote))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -80,42 +89,60 @@ struct PrismSoftwareUpdateSection: View {
                 checkButton(.updateCheck)
             }
         case .checking:
-            busy(.updateChecking)
+            busy(strings(.updateChecking))
         case .available(let release):
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 Text(strings(.updateAvailable) + " · " + release.tagName).font(.headline)
+                Text(strings(.updateVersionTransition, currentVersion, release.tagName))
+                    .font(.caption).foregroundStyle(.secondary)
                 if !release.title.isEmpty, release.title != release.tagName {
                     Text(release.title).font(.subheadline)
                 }
                 if !release.notesSummary.isEmpty {
-                    Text(verbatim: release.notesSummary)
-                        .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-                }
-                HStack {
-                    Button(strings(.updateDownloadOnGitHub)) {
-                        model.actions.onOpenReleasePage(release.htmlURL)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(strings(.updateNotes))
+                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Text(verbatim: release.notesSummary)
+                            .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .buttonStyle(.borderedProminent)
+                }
+                HStack(spacing: 8) {
+                    if model.updateTrustStatus.allowsAutomaticInstall {
+                        Button(strings(.updateInstall)) {
+                            model.actions.onInstallUpdate(release)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        releaseButton(release)
+                    } else {
+                        Button(strings(.updateDownloadOnGitHub)) {
+                            model.actions.onOpenReleasePage(release.htmlURL)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
                     checkButton(.updateCheck)
+                        .disabled(model.updateState.isBusy)
                 }
             }
-        case .downloading(_, let progress):
-            if let progress {
-                ProgressView(value: progress) {
-                    Text(strings(.updateDownloading))
-                } currentValueLabel: {
-                    Text(progress.formatted(.percent.precision(.fractionLength(0))))
+        case .downloading(let release, let progress):
+            VStack(alignment: .leading, spacing: 6) {
+                if let progress {
+                    ProgressView(value: progress) {
+                        Text(strings(.updateDownloadingVersion, release.tagName))
+                    } currentValueLabel: {
+                        Text(progress.formatted(.percent.precision(.fractionLength(0))))
+                    }
+                } else {
+                    busy(strings(.updateDownloadingVersion, release.tagName))
                 }
-            } else {
-                busy(.updateDownloading)
             }
-        case .verifying:
-            busy(.updateVerifying)
-        case .installing:
-            busy(.updateInstalling)
+        case .verifying(let release):
+            busy(strings(.updateVerifyingVersion, release.tagName))
+        case .installing(let release):
+            busy(strings(.updateInstallingVersion, release.tagName))
         case .readyManualInstall(let release, let file, let reason):
             VStack(alignment: .leading, spacing: 8) {
-                Text(reason)
+                Text(reason).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if let file {
                     Text(strings(.updateSavedInDownloads) + " · " + file.lastPathComponent)
                         .font(.caption).textSelection(.enabled)
@@ -124,7 +151,7 @@ struct PrismSoftwareUpdateSection: View {
             }
         case .failed(let reason):
             VStack(alignment: .leading, spacing: 8) {
-                Text(reason).foregroundStyle(.secondary)
+                Text(reason).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 checkButton(.updateRetry)
             }
         }
@@ -138,10 +165,10 @@ struct PrismSoftwareUpdateSection: View {
         Button(strings(.updateViewOnGitHub)) { model.actions.onOpenReleasePage(release.htmlURL) }
     }
 
-    private func busy(_ title: PrismStrings.Entry) -> some View {
+    private func busy(_ title: String) -> some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
-            Text(strings(title))
+            Text(title)
         }
     }
 }

@@ -23,7 +23,7 @@ enum PrismCodeSignatureInspector {
             return .manualGitHubDownloadOnly(reason: .adHocOrUnsignedBuild)
         }
         if inspection.isAdHoc {
-            return .manualGitHubDownloadOnly(reason: .adHocOrUnsignedBuild)
+            return .adHocSigned
         }
         guard inspection.isDeveloperIDApplication, let teamID = inspection.teamID, !teamID.isEmpty else {
             return .manualGitHubDownloadOnly(reason: .missingDeveloperIDAuthority)
@@ -136,7 +136,8 @@ struct PrismUpdateService: Sendable {
 
     enum VerificationResult: Sendable, Equatable {
         case manualDownloadOnly(ManualReason)
-        case verifiedDeveloperIDArchive(teamID: String, version: PrismSemanticVersion)
+        /// A verified, unpacked `.app` ready to be moved into place by `PrismUpdateInstaller`.
+        case verifiedArchive(stagedAppURL: URL, teamID: String?, isAdHoc: Bool, version: PrismSemanticVersion)
     }
 
     static func evaluateRunningAppTrust(bundleURL: URL = Bundle.main.bundleURL) -> PrismUpdateTrustStatus {
@@ -216,8 +217,9 @@ struct PrismUpdateService: Sendable {
         if let size = release.zipAssetSizeBytes, size > Self.zipLimit { throw Failure.payloadTooLarge }
 
         let files = FileManager.default
-        let stage = try Self.privateDirectory(in: files.temporaryDirectory, prefix: "prism-update")
-        defer { try? files.removeItem(at: stage) }
+        let stage = try Self.makeStagingDirectory()
+        var keepStage = false
+        defer { if !keepStage { try? files.removeItem(at: stage) } }
 
         let checksumData = try await fetch(
             checksumsURL, limit: Self.checksumsLimit, accept: "text/plain, application/octet-stream", using: transport
@@ -227,7 +229,9 @@ struct PrismUpdateService: Sendable {
             throw Failure.checksum
         }
 
-        let zip = stage.appending(path: "Prism-update.zip")
+        let download = stage.appending(path: "download", directoryHint: .isDirectory)
+        try files.createDirectory(at: download, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let zip = download.appending(path: "Prism-update.zip")
         guard files.createFile(atPath: zip.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
             throw Failure.unpackFailed
         }
@@ -245,7 +249,9 @@ struct PrismUpdateService: Sendable {
         catch is CancellationError { throw CancellationError() }
         catch { throw Failure.checksum }
 
-        let inspection = try extractAndInspectApp(zip: zip, in: stage)
+        let extracted = stage.appending(path: "extracted", directoryHint: .isDirectory)
+        let app = try extractAndInspectApp(zip: zip, extracted: extracted)
+        let inspection = try inspectApp(at: app)
         try Task.checkCancellation()
 
         let decision = PrismUpdateInstallPolicy.evaluate(
@@ -257,10 +263,14 @@ struct PrismUpdateService: Sendable {
         )
         switch decision {
         case .allowVerifiedAutomaticReplacement:
-            guard let teamID = inspection.teamID, let version = inspection.shortVersion else {
-                throw Failure.invalidSignature
-            }
-            return .verifiedDeveloperIDArchive(teamID: teamID, version: version)
+            guard let version = inspection.shortVersion else { throw Failure.invalidSignature }
+            // Keep only the verified app bundle; the downloaded archive and
+            // extracted duplicates are removed immediately.
+            try? files.removeItem(at: download)
+            keepStage = true
+            return .verifiedArchive(
+                stagedAppURL: app, teamID: inspection.teamID, isAdHoc: inspection.isAdHoc, version: version
+            )
         case .requireManualGitHubDownload(let reason):
             switch reason {
             case .runningAppNotDeveloperIDSigned(let restriction):
@@ -270,6 +280,46 @@ struct PrismUpdateService: Sendable {
             case .candidateSignatureInvalid, .candidateAdHocOrNotDeveloperID,
                  .teamIdentifierMismatch, .gatekeeperNotarizationRequired:
                 throw Failure.invalidSignature
+            }
+        }
+    }
+
+    /// Root for in-flight update staging and rollback backups. It lives under
+    /// `Application Support/Prism/Updates`, separate from the user's history
+    /// database, settings, and keychain items, which are never modified.
+    static func updatesRootDirectory() throws -> URL {
+        let files = FileManager.default
+        let base = try files.url(
+            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+        )
+        let root = base.appending(path: "Prism/Updates", directoryHint: .isDirectory)
+        try files.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return root
+    }
+
+    static func makeStagingDirectory() throws -> URL {
+        let root = try updatesRootDirectory().appending(path: "Staging", directoryHint: .isDirectory)
+        let files = FileManager.default
+        try files.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let stage = root.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try files.createDirectory(at: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        return stage
+    }
+
+    /// Removes leftover staging directories and backups from earlier update
+    /// attempts without touching user configuration or history.
+    static func cleanupStaleUpdateFiles(olderThan age: TimeInterval = 3_600, now: Date = .now) {
+        let files = FileManager.default
+        guard let root = try? updatesRootDirectory() else { return }
+        for name in ["Staging", "Backup"] {
+            let directory = root.appending(path: name, directoryHint: .isDirectory)
+            guard let entries = try? files.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: [.contentModificationDateKey]
+            ) else { continue }
+            for entry in entries {
+                let modified = (try? entry.resourceValues(forKeys: [.contentModificationDateKey])
+                    .contentModificationDate) ?? .distantPast
+                if now.timeIntervalSince(modified) > age { try? files.removeItem(at: entry) }
             }
         }
     }
@@ -298,9 +348,8 @@ struct PrismUpdateService: Sendable {
         ).run(request, configuration: configuration)
     }
 
-    private func extractAndInspectApp(zip: URL, in stage: URL) throws -> PrismCodeSignatureInspection {
+    private func extractAndInspectApp(zip: URL, extracted: URL) throws -> URL {
         let files = FileManager.default
-        let extracted = stage.appending(path: "extracted", directoryHint: .isDirectory)
         try files.createDirectory(at: extracted, withIntermediateDirectories: false)
         // Sandbox paths use the kernel spelling, including /private for /var.
         guard let kernelPath = extracted.path.withCString({ realpath($0, nil) }) else { throw Failure.unpackFailed }
@@ -314,11 +363,18 @@ struct PrismUpdateService: Sendable {
         (deny file-write*)
         (allow file-write* (subpath (param "EXTRACTED")))
         """
-        try Self.run(
-            "/usr/bin/sandbox-exec", ["-D", "EXTRACTED=" + sandboxPath, "-p", profile,
-                                     "/usr/bin/ditto", "-x", "-k", zip.path, extracted.path],
-            failure: .unpackFailed
-        )
+        if Self.canUseSandboxExec() {
+            try Self.run(
+                "/usr/bin/sandbox-exec", ["-D", "EXTRACTED=" + sandboxPath, "-p", profile,
+                                         "/usr/bin/ditto", "-x", "-k", zip.path, extracted.path],
+                failure: .unpackFailed
+            )
+        } else {
+            // Some managed environments deny nested sandbox creation. The archive
+            // was already checked against the published SHA-256 and every entry
+            // is validated below before the app is inspected.
+            try Self.run("/usr/bin/ditto", ["-x", "-k", zip.path, extracted.path], failure: .unpackFailed)
+        }
         let app = extracted.appending(path: "Prism.app", directoryHint: .isDirectory)
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey]
         let root = try? app.resourceValues(forKeys: keys)
@@ -339,10 +395,30 @@ struct PrismUpdateService: Sendable {
             }
         }
 
+        return app
+    }
+
+    private func inspectApp(at app: URL) throws -> PrismCodeSignatureInspection {
         guard let inspection = PrismCodeSignatureInspector.inspect(bundleURL: app, checkGatekeeper: true) else {
             throw Failure.invalidSignature
         }
         return inspection
+    }
+
+    private static func canUseSandboxExec() -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
+        process.arguments = ["-p", "(version 1)(allow default)", "/usr/bin/true"]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            process.waitUntilExit()
+            return process.terminationStatus == 0
+        } catch {
+            return false
+        }
     }
 
     fileprivate static func run(_ executable: String, _ arguments: [String], failure: Failure) throws {

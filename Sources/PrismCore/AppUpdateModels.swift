@@ -121,12 +121,23 @@ public enum PrismUpdateTrustRestriction: Sendable, Equatable {
 
 public enum PrismUpdateTrustStatus: Sendable, Equatable {
     case developerIDSigned(teamID: String)
+    /// A packaged `.app` signed with a valid ad-hoc signature (`codesign --sign -`).
+    /// In-app installation is allowed when the downloaded release archive carries
+    /// the same signing class, a matching bundle identifier, a strictly newer
+    /// version, and a SHA-256 digest that matches the published `SHA256SUMS.txt`.
+    case adHocSigned
     case manualGitHubDownloadOnly(reason: PrismUpdateTrustRestriction)
 
     public var allowsAutomaticInstall: Bool {
-        if case let .developerIDSigned(teamID) = self {
-            return !teamID.isEmpty
+        switch self {
+        case let .developerIDSigned(teamID): return !teamID.isEmpty
+        case .adHocSigned: return true
+        case .manualGitHubDownloadOnly: return false
         }
+    }
+
+    public var isAdHocSigned: Bool {
+        if case .adHocSigned = self { return true }
         return false
     }
 }
@@ -187,7 +198,7 @@ public enum PrismUpdateInstallPolicy {
         currentVersion: PrismSemanticVersion,
         releaseVersion: PrismSemanticVersion
     ) -> Decision {
-        guard case let .developerIDSigned(runningTeamID) = runningAppTrust, !runningTeamID.isEmpty else {
+        guard runningAppTrust.allowsAutomaticInstall else {
             let restriction: PrismUpdateTrustRestriction
             if case let .manualGitHubDownloadOnly(reason) = runningAppTrust {
                 restriction = reason
@@ -199,15 +210,6 @@ public enum PrismUpdateInstallPolicy {
         guard candidate.isStrictlyValid else {
             return .requireManualGitHubDownload(reason: .candidateSignatureInvalid)
         }
-        guard !candidate.isAdHoc, candidate.isDeveloperIDApplication else {
-            return .requireManualGitHubDownload(reason: .candidateAdHocOrNotDeveloperID)
-        }
-        guard candidate.teamID == runningTeamID else {
-            return .requireManualGitHubDownload(reason: .teamIdentifierMismatch)
-        }
-        guard candidate.passesGatekeeperAssessment else {
-            return .requireManualGitHubDownload(reason: .gatekeeperNotarizationRequired)
-        }
         guard candidate.bundleIdentifier == expectedBundleIdentifier else {
             return .requireManualGitHubDownload(reason: .bundleIdentifierMismatch)
         }
@@ -215,6 +217,28 @@ public enum PrismUpdateInstallPolicy {
               candidateVersion >= releaseVersion,
               candidateVersion > currentVersion else {
             return .requireManualGitHubDownload(reason: .versionNotNewer)
+        }
+        switch runningAppTrust {
+        case let .developerIDSigned(runningTeamID):
+            guard !candidate.isAdHoc, candidate.isDeveloperIDApplication else {
+                return .requireManualGitHubDownload(reason: .candidateAdHocOrNotDeveloperID)
+            }
+            guard candidate.teamID == runningTeamID else {
+                return .requireManualGitHubDownload(reason: .teamIdentifierMismatch)
+            }
+            guard candidate.passesGatekeeperAssessment else {
+                return .requireManualGitHubDownload(reason: .gatekeeperNotarizationRequired)
+            }
+        case .adHocSigned:
+            // The candidate must either be a validly sealed ad-hoc build of the
+            // same app, or a properly notarized Developer ID build of it.
+            let validAdHocCandidate = candidate.isAdHoc && !candidate.isDeveloperIDApplication
+            let validNotarizedCandidate = candidate.isDeveloperIDApplication && candidate.passesGatekeeperAssessment
+            guard validAdHocCandidate || validNotarizedCandidate else {
+                return .requireManualGitHubDownload(reason: .candidateAdHocOrNotDeveloperID)
+            }
+        case .manualGitHubDownloadOnly:
+            return .requireManualGitHubDownload(reason: .runningAppNotDeveloperIDSigned(.adHocOrUnsignedBuild))
         }
         return .allowVerifiedAutomaticReplacement
     }
