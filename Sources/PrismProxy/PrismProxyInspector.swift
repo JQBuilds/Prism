@@ -39,6 +39,7 @@ public actor PrismProxyInspector: ProxyInspectorProtocol {
         var verifiedPrimary: ResolvedRoute?
         var verifiedTerminal: [Data]?
         var verifiedEntry: [Target: IcmpControllerEntry] = [:]
+        var verifiedPath: [Target: MihomoRoutePath] = [:]
     }
 
     private struct TransportState: Equatable {
@@ -111,6 +112,7 @@ public actor PrismProxyInspector: ProxyInspectorProtocol {
     private var listeners: [UUID: AsyncStream<RouteChangeEvent>.Continuation] = [:]
     private var controllerCache: ControllerCache?
     private var selectiveRefreshUnsupported = false
+    private var consecutiveRefreshFailures = 0
 
     /// Use the same installation-specific Keychain key across app launches.
     public init(
@@ -295,6 +297,7 @@ public actor PrismProxyInspector: ProxyInspectorProtocol {
             source: selection!.source, verified: true, upstreamInferred: upstreamInferred
         )
         epochs[serviceID]?.verifiedEntry[target] = resolver.entryResolution(for: path)
+        epochs[serviceID]?.verifiedPath[target] = path
         if target == epochs[serviceID]?.primary {
             epochs[serviceID]?.verifiedPrimary = resolved
             epochs[serviceID]?.verifiedTerminal = path.terminalIdentity
@@ -321,16 +324,49 @@ public actor PrismProxyInspector: ProxyInspectorProtocol {
             }
         }
         guard !results.isEmpty else { return .unavailable(.entryHostUnidentified) }
+        return Self.combine(results, ambiguousReason: .entryMappingAmbiguous)
+    }
+
+    /// Resolves the active upstream entry by exact-matching the controller's
+    /// current effective first hop against an explicitly trusted local config.
+    /// Returns only an in-memory IPv4 literal or a conservative N/A reason.
+    public func trustedConfigICMPEntry(
+        configURL: URL = PrismTrustedConfig.clashVergeConfigURL
+    ) -> IcmpControllerEntry {
+        guard let state = selection?.state, let config = MihomoTrustedConfig.load(from: configURL) else {
+            return .unavailable(.trustedConfigUnavailable)
+        }
+        let resolver = MihomoRouteResolver(state: state)
+        let endpoints = DefaultProbeCatalog.endpoints(antigravityChannel: settings.antigravityChannel)
+        var results: [IcmpControllerEntry] = []
+        for service in ServiceID.allCases where settings.enabledServices.contains(service) {
+            guard let endpoint = endpoints.first(where: { $0.serviceID == service && !$0.isAuxiliary }) else { continue }
+            let target = Target(endpoint)
+            let path: MihomoRoutePath
+            if let verified = epochs[service]?.verifiedPath[target] {
+                path = verified
+            } else {
+                path = resolver.infer(host: target.host, port: target.port)
+            }
+            results.append(resolver.trustedConfigEntry(for: path, config: config))
+        }
+        guard !results.isEmpty else { return .unavailable(.trustedConfigUnavailable) }
+        return Self.combine(results, ambiguousReason: .trustedConfigAmbiguous)
+    }
+
+    private static func combine(
+        _ results: [IcmpControllerEntry], ambiguousReason: IcmpUnavailableReason
+    ) -> IcmpControllerEntry {
         let resolved = Set(results.compactMap { entry -> String? in
             if case let .resolved(ipv4) = entry { return ipv4 }
             return nil
         })
-        if resolved.count > 1 { return .unavailable(.entryMappingAmbiguous) }
+        if resolved.count > 1 { return .unavailable(ambiguousReason) }
         if let address = resolved.first {
             guard results.allSatisfy({
                 if case .resolved = $0 { return true }
                 return false
-            }) else { return .unavailable(.entryMappingAmbiguous) }
+            }) else { return .unavailable(ambiguousReason) }
             return .resolved(entryIPv4: address)
         }
         let reasons = Set(results.compactMap { entry -> IcmpUnavailableReason? in
@@ -338,7 +374,10 @@ public actor PrismProxyInspector: ProxyInspectorProtocol {
             return nil
         })
         if reasons.count == 1, let only = reasons.first { return .unavailable(only) }
-        if reasons.contains(.entryMappingAmbiguous) { return .unavailable(.entryMappingAmbiguous) }
+        if reasons.contains(ambiguousReason) || reasons.contains(.entryMappingAmbiguous) {
+            return .unavailable(ambiguousReason)
+        }
+        if reasons.contains(.trustedConfigUnavailable) { return .unavailable(.trustedConfigUnavailable) }
         return .unavailable(.entryHostUnidentified)
     }
 
@@ -405,6 +444,7 @@ public actor PrismProxyInspector: ProxyInspectorProtocol {
            !selectiveRefreshUnsupported, let cache = controllerCache, cache.matches(selected) {
             do {
                 let updated = try await refreshSelectively(client: client, cache: cache, before: deadline)
+                consecutiveRefreshFailures = 0
                 var next = selected
                 next.state = updated.state
                 return (next, updated.cache)
@@ -416,6 +456,13 @@ public actor PrismProxyInspector: ProxyInspectorProtocol {
                 selectiveRefreshUnsupported = true
             } catch {
                 try Task.checkCancellation()
+                consecutiveRefreshFailures += 1
+                // A single transient local controller hiccup must not rotate
+                // route epochs or reset samples. Keep the last successful
+                // selection for a short grace window before falling back.
+                if consecutiveRefreshFailures < 3 {
+                    return (selected, cache)
+                }
                 selection = nil
                 controllerCache = nil
             }
@@ -423,6 +470,7 @@ public actor PrismProxyInspector: ProxyInspectorProtocol {
 
         let discovered = try await discovery.discover(settings: settings, before: deadline)
         try Task.checkCancellation()
+        consecutiveRefreshFailures = 0
         let sourceChanged = selection.map {
             $0.source != discovered.source || $0.client?.controller != discovered.client?.controller
         } ?? false
@@ -671,6 +719,7 @@ public actor PrismProxyInspector: ProxyInspectorProtocol {
         epochs[service]?.verifiedPrimary = nil
         epochs[service]?.verifiedTerminal = nil
         epochs[service]?.verifiedEntry = [:]
+        epochs[service]?.verifiedPath = [:]
         let event = RouteChangeEvent(serviceID: service, previousEpochID: previous, routeEpochID: next, reason: reason)
         for listener in listeners.values { listener.yield(event) }
     }

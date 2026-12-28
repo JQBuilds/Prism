@@ -647,6 +647,13 @@ private struct PrismProxySettings: View {
                 Text(strings(.icmpModeAutomatic)).tag(IcmpProbeMode.automatic)
                 Text(strings(.icmpModeManual)).tag(IcmpProbeMode.manualAuthorized)
             }
+            Toggle(strings(.icmpTrustLocalConfig), isOn: setting(\.icmpTrustLocalConfig))
+            if model.settings.icmpTrustLocalConfig {
+                Text(strings(.icmpTrustLocalConfigNote))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             let raw = trimmed(icmpAddress)
             let invalid = !raw.isEmpty && !IcmpEntryAddress.isValidRemoteIPv4(raw)
             TextField(
@@ -701,6 +708,8 @@ private struct PrismProxySettings: View {
         case .directRoute: .icmpDirectRoute
         case .entryNotPermitted: .icmpNotAllowed
         case .manualEndpointInvalid: .icmpManualInvalid
+        case .trustedConfigUnavailable: .icmpTrustedConfigUnavailable
+        case .trustedConfigAmbiguous: .icmpTrustedConfigAmbiguous
         case .socketPermissionDenied: .icmpPermission
         case .icmpFilteredOrRateLimited: .icmpFiltered
         case .localOffline: .offline
@@ -713,10 +722,12 @@ private struct PrismProxySettings: View {
 
     private var icmpAuthorizationSummary: String {
         let raw = model.settings.authorizedICMPEntryHost ?? ""
-        if IcmpEntryAddress.isValidRemoteIPv4(raw) {
-            return strings(.icmpStatusAuthorized, raw)
+        let hostLine = IcmpEntryAddress.isValidRemoteIPv4(raw)
+            ? strings(.icmpStatusAuthorized, raw) : strings(.icmpStatusUnauthorized)
+        if model.settings.icmpTrustLocalConfig, model.settings.icmpProbeMode == .automatic {
+            return strings(.icmpAuthorizationConfig) + " · " + hostLine
         }
-        return strings(.icmpStatusUnauthorized)
+        return hostLine
     }
 
     private var icmpStatusDetail: String {
@@ -732,6 +743,8 @@ private struct PrismProxySettings: View {
             case .directRoute: return strings(.icmpDetailDirect)
             case .entryNotPermitted: return strings(.icmpDetailNotPermitted)
             case .manualEndpointInvalid: return strings(.icmpDetailManualInvalid)
+            case .trustedConfigUnavailable: return strings(.icmpDetailTrustedConfigUnavailable)
+            case .trustedConfigAmbiguous: return strings(.icmpDetailTrustedConfigAmbiguous)
             case .socketPermissionDenied: return strings(.icmpDetailPermission)
             case .icmpFilteredOrRateLimited: return strings(.icmpDetailFiltered)
             case .localOffline: return strings(.icmpDetailOffline)

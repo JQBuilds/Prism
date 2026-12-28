@@ -331,6 +331,7 @@ private func permissions(at url: URL) throws -> Int {
     settings.isICMPEnabled = true
     settings.allowedICMPEntryHost = "203.0.113.9"
     settings.icmpProbeMode = .manualAuthorized
+    settings.icmpTrustLocalConfig = true
 
     let proxy = ProxySnapshot(
         capturedAt: now,
@@ -441,7 +442,9 @@ private func permissions(at url: URL) throws -> Int {
     #expect(!json.contains("manualControllerURL"))
     #expect(json.contains("\"icmpProbeMode\" : \"manualAuthorized\""))
     #expect(json.contains("\"icmpEntryAuthorized\" : true"))
+    #expect(json.contains("\"icmpTrustLocalConfig\" : true"))
     #expect(markdown.contains("manualAuthorized"))
+    #expect(markdown.contains("本机可信配置授权：是"))
 }
 
 @Test func diagnosticsExporterIncludesStatisticsAndDiagnosisSections() throws {

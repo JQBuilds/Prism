@@ -215,12 +215,15 @@ func redactsSensitiveText(_ sensitive: String) {
 @Test func icmpProbeModeDefaultsToAutomaticAndRoundTrips() throws {
     let defaults = AppSettings()
     #expect(defaults.icmpProbeMode == .automatic)
+    #expect(!defaults.icmpTrustLocalConfig)
     var settings = AppSettings(
         isICMPEnabled: true, allowedICMPEntryHost: "192.168.1.20", icmpProbeMode: .manualAuthorized
     )
     #expect(settings.icmpProbeMode == .manualAuthorized)
+    settings.icmpTrustLocalConfig = true
     let restored = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
     #expect(restored.icmpProbeMode == .manualAuthorized)
+    #expect(restored.icmpTrustLocalConfig)
     #expect(restored.authorizedICMPEntryHost == "192.168.1.20")
     let legacy = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"isICMPEnabled":true}"#.utf8))
     #expect(legacy.icmpProbeMode == .automatic)

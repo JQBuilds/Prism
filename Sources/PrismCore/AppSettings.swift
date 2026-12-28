@@ -75,6 +75,9 @@ public struct AppSettings: Sendable, Hashable, Codable {
     public var isICMPEnabled: Bool
     public var allowedICMPEntryHost: String?
     public var icmpProbeMode: IcmpProbeMode
+    /// Persisted consent to read the fixed local Clash Verge config (read-only)
+    /// to resolve the active authorized entry. No raw public IP is persisted.
+    public var icmpTrustLocalConfig: Bool
     public var appearancePreference: AppearancePreference
     public var interfaceLanguage: InterfaceLanguagePreference
     public var updateRepository: String?
@@ -118,6 +121,7 @@ public struct AppSettings: Sendable, Hashable, Codable {
         isICMPEnabled: Bool = false,
         allowedICMPEntryHost: String? = nil,
         icmpProbeMode: IcmpProbeMode = .automatic,
+        icmpTrustLocalConfig: Bool = false,
         appearancePreference: AppearancePreference = .system,
         menuBarConfiguration: MenuBarConfiguration? = nil,
         officialNotificationSubscription: OfficialNotificationSubscription = .init(),
@@ -152,6 +156,7 @@ public struct AppSettings: Sendable, Hashable, Codable {
         self.isICMPEnabled = isICMPEnabled
         self.allowedICMPEntryHost = allowedICMPEntryHost
         self.icmpProbeMode = icmpProbeMode
+        self.icmpTrustLocalConfig = icmpTrustLocalConfig
         self.appearancePreference = appearancePreference
         self.interfaceLanguage = interfaceLanguage
         self.updateRepository = updateRepository
@@ -187,6 +192,7 @@ public struct AppSettings: Sendable, Hashable, Codable {
         case isICMPEnabled
         case allowedICMPEntryHost
         case icmpProbeMode
+        case icmpTrustLocalConfig
         case appearancePreference
         case interfaceLanguage
         case updateRepository
@@ -231,6 +237,7 @@ public struct AppSettings: Sendable, Hashable, Codable {
         isICMPEnabled = (try? values.decodeIfPresent(Bool.self, forKey: .isICMPEnabled)) ?? isICMPEnabled
         allowedICMPEntryHost = Self.persistableHost(try? values.decodeIfPresent(String.self, forKey: .allowedICMPEntryHost))
         icmpProbeMode = (try? values.decodeIfPresent(IcmpProbeMode.self, forKey: .icmpProbeMode)) ?? icmpProbeMode
+        icmpTrustLocalConfig = (try? values.decodeIfPresent(Bool.self, forKey: .icmpTrustLocalConfig)) ?? icmpTrustLocalConfig
         appearancePreference = (try? values.decodeIfPresent(AppearancePreference.self, forKey: .appearancePreference))
             ?? appearancePreference
         interfaceLanguage = (try? values.decodeIfPresent(
@@ -270,6 +277,7 @@ public struct AppSettings: Sendable, Hashable, Codable {
         try values.encode(isICMPEnabled, forKey: .isICMPEnabled)
         try values.encodeIfPresent(Self.persistableHost(allowedICMPEntryHost), forKey: .allowedICMPEntryHost)
         try values.encode(icmpProbeMode, forKey: .icmpProbeMode)
+        try values.encode(icmpTrustLocalConfig, forKey: .icmpTrustLocalConfig)
         try values.encode(appearancePreference, forKey: .appearancePreference)
         try values.encode(interfaceLanguage, forKey: .interfaceLanguage)
         try values.encodeIfPresent(updateRepository, forKey: .updateRepository)

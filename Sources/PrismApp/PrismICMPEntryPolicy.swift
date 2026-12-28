@@ -47,7 +47,9 @@ enum PrismICMPEntryPolicy {
         online: Bool,
         authorizedHost: String?,
         transports: [ProbeTransportRoute],
-        controllerEntry: IcmpControllerEntry
+        controllerEntry: IcmpControllerEntry,
+        trustLocalConfig: Bool = false,
+        trustedConfigEntry: IcmpControllerEntry = .unavailable(.trustedConfigUnavailable)
     ) -> PrismICMPResolution {
         let approved = authorizedHost.flatMap(IcmpEntryAddress.normalizedRemoteIPv4)
         let fallbackEntryID = mode == .manualAuthorized ? "configured-endpoint" : "verified-entry"
@@ -70,7 +72,9 @@ enum PrismICMPEntryPolicy {
                 entryID: "configured-endpoint", unavailable: nil
             )
         case .automatic:
-            let identified: String
+            var identified: String?
+            var configConfirms = false
+
             switch summarize(transports) {
             case .ambiguous:
                 return failure(.entryMappingAmbiguous)
@@ -85,12 +89,55 @@ enum PrismICMPEntryPolicy {
                     identified = normalized
                 case let .unavailable(reason):
                     switch reason {
-                    case .entryHostUnidentified, .entryMappingAmbiguous, .directRoute:
+                    case .entryHostUnidentified:
+                        if trustLocalConfig {
+                            switch trustedConfigEntry {
+                            case let .resolved(address):
+                                guard let normalized = IcmpEntryAddress.normalizedRemoteIPv4(address) else {
+                                    return failure(.trustedConfigUnavailable)
+                                }
+                                identified = normalized
+                                configConfirms = true
+                            case let .unavailable(configReason):
+                                return failure(configReason)
+                            }
+                        } else {
+                            return failure(reason)
+                        }
+                    case .entryMappingAmbiguous, .directRoute:
                         return failure(reason)
                     default:
                         return failure(.entryHostUnidentified)
                     }
                 }
+            }
+
+            if trustLocalConfig {
+                switch trustedConfigEntry {
+                case let .resolved(address):
+                    guard let normalized = IcmpEntryAddress.normalizedRemoteIPv4(address) else {
+                        if identified == nil { return failure(.trustedConfigUnavailable) }
+                        break
+                    }
+                    if let identified {
+                        guard identified == normalized else { return failure(.entryMappingAmbiguous) }
+                        configConfirms = true
+                    } else {
+                        identified = normalized
+                        configConfirms = true
+                    }
+                case let .unavailable(reason):
+                    if identified == nil { return failure(reason) }
+                }
+            }
+
+            guard let identified else { return failure(.entryHostUnidentified) }
+            if configConfirms {
+                if let approved, approved != identified { return failure(.entryNotPermitted) }
+                return PrismICMPResolution(
+                    mode: mode, entryIPv4: identified, approvedIPv4: identified, scope: .verifiedEntry,
+                    entryID: "verified-entry", unavailable: nil
+                )
             }
             guard let approved else { return failure(.entryNotPermitted) }
             guard identified == approved else { return failure(.entryNotPermitted) }

@@ -195,3 +195,108 @@ private let loopbackTransports: [ProbeTransportRoute] = [
     #expect(manual.scope == .configuredEndpoint)
     #expect(manual.entryIPv4 == "203.0.113.50")
 }
+
+@Test func trustedLocalConfigConsentAuthorizesVerifiedActiveEntryWithoutPersistingIP() {
+    let resolution = PrismICMPEntryPolicy.resolve(
+        mode: .automatic, enabled: true, online: true, authorizedHost: nil,
+        transports: loopbackTransports, controllerEntry: .unavailable(.entryHostUnidentified),
+        trustLocalConfig: true, trustedConfigEntry: .resolved(entryIPv4: "203.0.113.10")
+    )
+    #expect(resolution.isResolved)
+    #expect(resolution.entryIPv4 == "203.0.113.10")
+    #expect(resolution.scope == .verifiedEntry)
+
+    let notTrusted = PrismICMPEntryPolicy.resolve(
+        mode: .automatic, enabled: true, online: true, authorizedHost: nil,
+        transports: loopbackTransports, controllerEntry: .unavailable(.entryHostUnidentified),
+        trustLocalConfig: false, trustedConfigEntry: .resolved(entryIPv4: "203.0.113.10")
+    )
+    #expect(notTrusted.unavailable == .entryHostUnidentified)
+    #expect(notTrusted.entryIPv4 == nil)
+
+    let mismatchHost = PrismICMPEntryPolicy.resolve(
+        mode: .automatic, enabled: true, online: true, authorizedHost: "203.0.113.99",
+        transports: loopbackTransports, controllerEntry: .unavailable(.entryHostUnidentified),
+        trustLocalConfig: true, trustedConfigEntry: .resolved(entryIPv4: "203.0.113.10")
+    )
+    #expect(mismatchHost.unavailable == .entryNotPermitted)
+    #expect(mismatchHost.entryIPv4 == nil)
+}
+
+@Test func trustedLocalConfigConsentKeepsConfigAndControllerAmbiguityTruthful() {
+    let unavailable = PrismICMPEntryPolicy.resolve(
+        mode: .automatic, enabled: true, online: true, authorizedHost: nil,
+        transports: loopbackTransports, controllerEntry: .unavailable(.entryHostUnidentified),
+        trustLocalConfig: true, trustedConfigEntry: .unavailable(.trustedConfigUnavailable)
+    )
+    #expect(unavailable.unavailable == .trustedConfigUnavailable)
+
+    let ambiguousConfig = PrismICMPEntryPolicy.resolve(
+        mode: .automatic, enabled: true, online: true, authorizedHost: nil,
+        transports: loopbackTransports, controllerEntry: .unavailable(.entryHostUnidentified),
+        trustLocalConfig: true, trustedConfigEntry: .unavailable(.trustedConfigAmbiguous)
+    )
+    #expect(ambiguousConfig.unavailable == .trustedConfigAmbiguous)
+
+    let controllerAmbiguous = PrismICMPEntryPolicy.resolve(
+        mode: .automatic, enabled: true, online: true, authorizedHost: nil,
+        transports: loopbackTransports, controllerEntry: .unavailable(.entryMappingAmbiguous),
+        trustLocalConfig: true, trustedConfigEntry: .resolved(entryIPv4: "203.0.113.10")
+    )
+    #expect(controllerAmbiguous.unavailable == .entryMappingAmbiguous)
+
+    let conflicting = PrismICMPEntryPolicy.resolve(
+        mode: .automatic, enabled: true, online: true, authorizedHost: nil,
+        transports: loopbackTransports, controllerEntry: .resolved(entryIPv4: "203.0.113.10"),
+        trustLocalConfig: true, trustedConfigEntry: .resolved(entryIPv4: "203.0.113.20")
+    )
+    #expect(conflicting.unavailable == .entryMappingAmbiguous)
+
+    let confirmed = PrismICMPEntryPolicy.resolve(
+        mode: .automatic, enabled: true, online: true, authorizedHost: nil,
+        transports: loopbackTransports, controllerEntry: .resolved(entryIPv4: "203.0.113.10"),
+        trustLocalConfig: true, trustedConfigEntry: .resolved(entryIPv4: "203.0.113.10")
+    )
+    #expect(confirmed.isResolved)
+    #expect(confirmed.entryIPv4 == "203.0.113.10")
+
+    // Manual mode still measures only the explicitly configured endpoint.
+    let manual = PrismICMPEntryPolicy.resolve(
+        mode: .manualAuthorized, enabled: true, online: true, authorizedHost: "203.0.113.50",
+        transports: loopbackTransports, controllerEntry: .resolved(entryIPv4: "203.0.113.10"),
+        trustLocalConfig: true, trustedConfigEntry: .resolved(entryIPv4: "203.0.113.10")
+    )
+    #expect(manual.scope == .configuredEndpoint)
+    #expect(manual.entryIPv4 == "203.0.113.50")
+}
+
+@Test func trustedConfigTargetChangeChangesSampleKey() {
+    let a = PrismICMPEntryPolicy.resolve(
+        mode: .automatic, enabled: true, online: true, authorizedHost: nil,
+        transports: loopbackTransports, controllerEntry: .unavailable(.entryHostUnidentified),
+        trustLocalConfig: true, trustedConfigEntry: .resolved(entryIPv4: "203.0.113.10")
+    )
+    let b = PrismICMPEntryPolicy.resolve(
+        mode: .automatic, enabled: true, online: true, authorizedHost: nil,
+        transports: loopbackTransports, controllerEntry: .unavailable(.entryHostUnidentified),
+        trustLocalConfig: true, trustedConfigEntry: .resolved(entryIPv4: "203.0.113.20")
+    )
+    #expect(a.sampleKey != b.sampleKey)
+}
+
+@Test func staleRouteGenerationResultsAreRejectedBeforeEnteringSamples() throws {
+    let endpoint = DefaultProbeCatalog.endpoints().first { $0.serviceID == .chatgpt && !$0.isAuxiliary }!
+    let oldEpoch = RouteEpochID()
+    let newEpoch = RouteEpochID()
+    func sample(epoch: RouteEpochID, endpointID: String = endpoint.id) -> ProbeSample {
+        ProbeSample(
+            timestamp: .now, serviceID: .chatgpt, endpointID: endpointID, endpointRole: endpoint.role,
+            routeEpochID: epoch, pathID: "fixture", evidenceLevel: .verifiedConnection,
+            category: .routeSwitchCancelled, timing: .init(), connectionMode: .freshConnection
+        )
+    }
+    #expect(PrismMonitorCoordinator.acceptsSample(sample(epoch: oldEpoch), endpointID: endpoint.id, routeEpochID: newEpoch) == false)
+    #expect(PrismMonitorCoordinator.acceptsSample(sample(epoch: oldEpoch), endpointID: "other", routeEpochID: oldEpoch) == false)
+    #expect(PrismMonitorCoordinator.acceptsSample(sample(epoch: newEpoch), endpointID: endpoint.id, routeEpochID: newEpoch))
+    #expect(PrismMonitorCoordinator.acceptsSample(sample(epoch: oldEpoch), endpointID: endpoint.id, routeEpochID: oldEpoch))
+}

@@ -128,6 +128,28 @@ struct MihomoRouteResolver {
         }
     }
 
+    /// Matches the controller-selected effective first hop against the
+    /// explicitly trusted local config. Only an exact node name match (or an
+    /// exact config dialer-proxy chain) yields a server; provider/group
+    /// selections, duplicates, hostnames and loopback literals stay unavailable.
+    func trustedConfigEntry(for path: MihomoRoutePath, config: MihomoTrustedConfig) -> IcmpControllerEntry {
+        guard path.isComplete else {
+            return path.components.isEmpty
+                ? .unavailable(.entryHostUnidentified) : .unavailable(.entryMappingAmbiguous)
+        }
+        guard let terminal = path.terminal else { return .unavailable(.entryHostUnidentified) }
+        switch terminal.kind {
+        case .direct: return .unavailable(.directRoute)
+        case .reject: return .unavailable(.entryHostUnidentified)
+        case .group: return .unavailable(.entryMappingAmbiguous)
+        case .node:
+            guard let entryNode = path.components.first(where: { $0.kind == .node }) else {
+                return .unavailable(.directRoute)
+            }
+            return config.entryResolution(forNodeName: entryNode.name)
+        }
+    }
+
     private func resolve(_ name: String, visiting: Set<Data>, budget: inout Int) -> MihomoRoutePath {
         let id = Data(name.utf8)
         guard budget > 0, !name.isEmpty, visiting.count < 32, !visiting.contains(id) else { return .unknown }

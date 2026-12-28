@@ -19,6 +19,10 @@ func icmpModeScopeAndReasonLabelsAreLocalized(language: InterfaceLanguagePrefere
     #expect(strings(.icmpMappingAmbiguous) == (zh ? "入口映射不唯一" : "Entry mapping ambiguous"))
     #expect(strings(.icmpDirectRoute) == (zh ? "直连路径无代理入口" : "Direct route has no proxy entry"))
     #expect(strings(.icmpManualInvalid) == (zh ? "手动端点无效或未填写" : "Manual endpoint missing or invalid"))
+    #expect(strings(.icmpTrustedConfigUnavailable) == (zh ? "本机可信配置不可用" : "Trusted local config unavailable"))
+    #expect(strings(.icmpTrustedConfigAmbiguous) == (zh ? "本机配置映射不唯一" : "Trusted local config mapping ambiguous"))
+    #expect(strings(.icmpTrustLocalConfig).contains(zh ? "只读" : "read-only"))
+    #expect(strings(.icmpTrustLocalConfigNote).contains(zh ? "不保存公网 IP" : "raw public IPs are not"))
     #expect(strings(.icmpSamplesWithScope, "12", strings(.icmpScopeConfigured)).contains("12"))
     #expect(strings(.icmpSamplingWithScope, "2", "5", strings(.icmpScopeVerified)).contains("2/5"))
     #expect(strings(.icmpStatusAuthorized, "203.0.113.10").contains("203.0.113.10"))
@@ -73,6 +77,21 @@ private func renderSettings(_ model: PrismUIModel) {
 
     model.icmpStatus = .unavailable(.entryMappingAmbiguous)
     renderSettings(model)
+
+    var trusted = model.settings
+    trusted.icmpProbeMode = .automatic
+    trusted.icmpTrustLocalConfig = true
+    model.updateSettings(trusted)
+    model.icmpStatus = .available(
+        entryID: "verified-entry", lossRate: 0, rttP50Ms: 18, sampleCount: 10, updatedAt: .now
+    )
+    model.icmpScope = .verifiedEntry
+    renderSettings(model)
+    model.icmpStatus = .unavailable(.trustedConfigUnavailable)
+    model.icmpScope = nil
+    renderSettings(model)
+    model.icmpStatus = .unavailable(.trustedConfigAmbiguous)
+    renderSettings(model)
 }
 
 @MainActor
@@ -82,9 +101,11 @@ private func renderSettings(_ model: PrismUIModel) {
         .sampling(entryID: "configured-endpoint", sentCount: 3, minSamples: 5),
         .unavailable(.disabled), .unavailable(.entryHostUnidentified), .unavailable(.entryMappingAmbiguous),
         .unavailable(.directRoute), .unavailable(.entryNotPermitted), .unavailable(.manualEndpointInvalid),
+        .unavailable(.trustedConfigUnavailable), .unavailable(.trustedConfigAmbiguous),
         .unavailable(.socketPermissionDenied), .unavailable(.icmpFilteredOrRateLimited), .unavailable(.localOffline),
     ]
-    for scope in [IcmpMeasurementScope?.some(.verifiedEntry), .some(.configuredEndpoint), nil] {
+    let scopes: [IcmpMeasurementScope?] = [.verifiedEntry, .configuredEndpoint, nil]
+    for scope in scopes {
         for status in statuses {
             let host = NSHostingView(rootView: PrismICMPReading(status: status, scope: scope))
             host.frame = NSRect(x: 0, y: 0, width: 320, height: 44)

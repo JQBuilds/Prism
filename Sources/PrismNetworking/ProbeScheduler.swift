@@ -109,14 +109,16 @@ public actor ProbeScheduler {
             }
         }
         for (service, epochs) in invalidated where flights[service].map({ epochs.contains($0.job.route.routeEpochID) }) == true {
-            cancelFlight(service, .routeSwitchCancelled)
+            cancelAndDetachFlight(service)
         }
         for (service, epochs) in invalidated {
             for epoch in epochs { await engine.invalidateConnections(for: service, routeEpochID: epoch) }
         }
         guard routeUpdateID == update else { return }
         routeUpdateID = nil
-        stagger(keys: Set(jobs.keys.filter { due[$0] == nil }).union(reset).intersection(jobs.keys), coldStart: true)
+        let immediateKeys = Set(jobs.keys.filter { due[$0] == nil }).union(reset).intersection(jobs.keys)
+        if !immediateKeys.isEmpty { nextStart = min(nextStart, .now) }
+        stagger(keys: immediateKeys, coldStart: true)
         dispatch()
     }
 
@@ -129,7 +131,7 @@ public actor ProbeScheduler {
             manualCycle.remove(key)
         }
         if flights[service]?.job.route.routeEpochID == epoch {
-            cancelFlight(service, .routeSwitchCancelled)
+            cancelAndDetachFlight(service)
         }
         await engine.invalidateConnections(for: service, routeEpochID: epoch)
         dispatch()
@@ -219,6 +221,14 @@ public actor ProbeScheduler {
         manualCycle.removeAll()
         for service in Array(flights.keys) { cancelFlight(service, reason) }
         if let engine = engine as? PrismProbeEngine { await engine.cancelProbes(reason: reason) }
+    }
+
+    /// Route changes detach the old generation immediately: the new node can
+    /// launch without waiting for a cancelled probe to unwind, and any late
+    /// result from the old flight is dropped because its id no longer matches.
+    private func cancelAndDetachFlight(_ service: ServiceID) {
+        guard let flight = flights.removeValue(forKey: service) else { return }
+        flight.task.cancel()
     }
 
     private func cancelFlight(_ service: ServiceID, _ reason: ProbeCancellationReason) {

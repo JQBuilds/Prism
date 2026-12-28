@@ -164,6 +164,8 @@ struct PrismICMPReading: View {
             case .directRoute: .icmpDirectRoute
             case .entryNotPermitted: .icmpNotAllowed
             case .manualEndpointInvalid: .icmpManualInvalid
+            case .trustedConfigUnavailable: .icmpTrustedConfigUnavailable
+            case .trustedConfigAmbiguous: .icmpTrustedConfigAmbiguous
             case .socketPermissionDenied: .icmpPermission
             case .icmpFilteredOrRateLimited: .icmpFiltered
             case .localOffline: .offline

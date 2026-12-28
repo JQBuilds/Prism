@@ -7,7 +7,18 @@ Prism 是一款原生 macOS 菜单栏应用，专注于两件相互独立、互�
 
 Prism 不是代理客户端，也不修改任何代理配置、系统代理、TUN、DNS、IPv6 或系统路由。所有测量、统计与历史存储均在本地完成，无云端遥测或追踪。
 
-> 当前发布候选版本：**Prism 1.2.3 (build 8)** · 目标仓库：`JQBuilds/Prism` · 架构：`arm64`
+> 当前发布候选版本：**Prism 1.2.4 (build 9)** · 目标仓库：`JQBuilds/Prism` · 架构：`arm64`
+
+---
+
+## 1.2.4 核心更新
+
+- **节点切换更快、更稳**：控制器只读轮询缩短至 1.5 秒（节能模式 2 秒），选择器/路由变化可在 1–2 秒内被检测；切换时立即分离并取消旧探测代际，迟到结果在调度器与应用层均被拒绝，不再污染图表、历史或统计；新节点立即开始冷启动采样。单次控制器瞬时读取失败保留上次选择，不产生误重置；真实变化只重置受影响服务一次。
+- **全新图表与迷你趋势线**：主延迟趋势图采用圆角描边、克制的半透明渐变面积、细虚线网格、清晰坐标轴、自适应两列图例（含最新延迟）、最新点标记与更精细的路径切换/事件标识；服务行迷你趋势线改为圆角折线、柔和渐变、最新点光晕，保持真实样本与断点，不跨缺口连线。支持浅色/深色、紧凑布局与中英文，无文字裁切。
+- **ICMP 入口授权与本地可信配置（显式选择加入）**：新增“信任本机 Clash Verge 配置（只读）”开关。仅在用户明确授权后，只读访问固定路径 `~/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev/clash-verge.yaml`，提取最少的节点名称/服务器/链字段，与当前控制器选中的实际第一跳精确匹配（含 `dialer-proxy` 链）；对 provider、重名节点、循环、直连、缺失配置、非 IPv4/回环地址保守返回明确 N/A。仅持久化模式与授权范围，不持久化公网 IP；真实目标变化时重置样本，手动授权模式继续作为回退。不修改任何 VPN/节点选择、路由、防火墙、DNS、控制器权限或凭据，也不在公开代码、日志或诊断中输出真实节点/配置。
+- **修复软件内更新安装卡住**：更新安装改用与 SIGTERM 相同的顶层 RunLoop 终止调度（`CFRunLoopPerformBlock` + `CFRunLoopWakeUp`），避免 `NSApplication.terminate` 在 `.terminateLater` 模式下与主 actor 回复互相等待的死锁；安装助手采用有界等待与启动校验标记文件，只有确认新版本进程实际启动后才删除回滚备份，失败自动恢复旧包并重新打开。新增隔离的真实打包 A→B 更新/回滚测试（独立 fixture Bundle ID、临时数据目录与模拟版本资源）。
+
+> 说明：本地可信配置为只读选择加入功能，不会自动选择节点或修改 Clash 配置；如果当前节点来自 provider、配置缺失或映射不唯一，Prism 会保持诚实的 N/A 状态并提示手动授权模式。
 
 ---
 
@@ -94,8 +105,8 @@ rm -rf /tmp/Prism.iconset
 打包完成后会在 `dist/` 生成并校验以下交付物：
 
 - `dist/Prism.app`
-- `dist/Prism-1.2.3-macOS-arm64.dmg`
-- `dist/Prism-1.2.3-macOS-arm64.zip`
+- `dist/Prism-1.2.4-macOS-arm64.dmg`
+- `dist/Prism-1.2.4-macOS-arm64.zip`
 - `dist/SHA256SUMS.txt`
 
 验证校验和：
@@ -135,7 +146,7 @@ Prism-Public-Release/
 ├── Package.swift                  # SwiftPM 清单（Swift 6.2，macOS 26+）
 ├── README.md                      # 项目说明、更新与签名策略、构建与发布流程
 ├── Resources/
-│   ├── Info.plist                 # Bundle 配置（v1.2.3, build 8, JQBuilds/Prism）
+│   ├── Info.plist                 # Bundle 配置（v1.2.4, build 9, JQBuilds/Prism）
 │   └── AppIcon.icns               # 极简黑白几何三棱镜应用图标
 ├── Scripts/
 │   ├── GenerateAppIcon.swift      # 确定性矢量图标构建脚本（与 PrismBrandMark 同源几何）

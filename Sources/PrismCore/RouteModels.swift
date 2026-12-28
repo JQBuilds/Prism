@@ -177,7 +177,18 @@ public enum IcmpMeasurementScope: String, Sendable, Codable {
 
 public enum IcmpUnavailableReason: String, Sendable, Codable {
     case entryHostUnidentified, entryMappingAmbiguous, directRoute, entryNotPermitted
-    case manualEndpointInvalid, socketPermissionDenied, icmpFilteredOrRateLimited, localOffline, disabled
+    case manualEndpointInvalid, trustedConfigUnavailable, trustedConfigAmbiguous
+    case socketPermissionDenied, icmpFilteredOrRateLimited, localOffline, disabled
+}
+
+public enum PrismTrustedConfig {
+    /// Fixed, user-authorized local Clash Verge configuration path. Prism only
+    /// reads minimal node name/server/chain fields after explicit opt-in and
+    /// never writes, modifies, logs, or projects private configuration data.
+    public static var clashVergeConfigURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appending(path: "Library/Application Support/io.github.clash-verge-rev.clash-verge-rev/clash-verge.yaml")
+    }
 }
 
 /// In-memory resolution of the current upstream entry from read-only controller

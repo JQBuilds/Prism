@@ -8,6 +8,7 @@ import PrismUI
 @MainActor
 struct PrismMain {
     static func main() async {
+        PrismUpdateInstaller.confirmLaunchIfPending()
         if CommandLine.arguments.dropFirst().first == "--check-github-preview" {
             guard CommandLine.arguments.count == 3,
                   let current = PrismSemanticVersion(CommandLine.arguments[2]) else {
@@ -139,12 +140,7 @@ final class PrismAppDelegate: NSObject, NSApplicationDelegate {
             // drain returns — a re-entrant main-queue deadlock. Hand the call to
             // the main RunLoop top level instead, so AppKit's terminating modal
             // loop starts outside the drain and the reply can be scheduled.
-            CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) {
-                MainActor.assumeIsolated {
-                    NSApp.terminate(nil)
-                }
-            }
-            CFRunLoopWakeUp(CFRunLoopGetMain())
+            MainActor.assumeIsolated { PrismTermination.request() }
         }
         source.resume()
         terminationSignal = source
@@ -203,6 +199,21 @@ final class PrismAppDelegate: NSObject, NSApplicationDelegate {
         guard !terminationReplySent else { return }
         terminationReplySent = true
         sender.reply(toApplicationShouldTerminate: true)
+    }
+}
+
+/// Requests a graceful AppKit termination from the main RunLoop top level.
+/// Never call `NSApp.terminate(nil)` from inside a dispatch/main-actor drain or
+/// an update task: `applicationShouldTerminate` returns `.terminateLater` and
+/// its reply needs the main actor to run again, which deadlocks when terminate
+/// is nested inside that same drain (observed during in-app update install).
+@MainActor
+enum PrismTermination {
+    static func request() {
+        CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) {
+            MainActor.assumeIsolated { NSApp.terminate(nil) }
+        }
+        CFRunLoopWakeUp(CFRunLoopGetMain())
     }
 }
 

@@ -249,48 +249,90 @@ private struct PrismChartPlot: View {
 
     private var yMaximum: Double {
         let maxLatency = series.compactMap(\.trend.peakLatencyMs).max() ?? 0
-        return max(100, maxLatency * 1.09)
+        return max(100, maxLatency * 1.12)
     }
 
     private var hasFailures: Bool { series.contains { !$0.issues.isEmpty } }
     private var hasSwitches: Bool { series.contains { !$0.nodeSwitches.isEmpty } }
-    private var yMinimum: Double { hasFailures ? -yMaximum * 0.16 : 0 }
-    private var lineWidth: CGFloat { contrast == .increased ? 2 : 1.35 }
+    private var yMinimum: Double { hasFailures ? -yMaximum * 0.15 : 0 }
+    private var lineWidth: CGFloat { contrast == .increased ? 2.4 : 1.9 }
+    private var chartHeight: CGFloat { 148 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 10) {
             Chart {
                 ForEach(series) { item in
                     ForEach(Array(item.strokes.enumerated()), id: \.offset) { index, stroke in
-                        if stroke.count == 1, let point = stroke.first, let latency = point.latencyMs {
-                            PointMark(x: timeValue(point.timestamp), y: latencyValue(latency))
-                                .foregroundStyle(item.id.prismColor)
-                                .symbolSize(16)
-                        } else {
-                            ForEach(stroke, id: \.self) { point in
-                                if let latency = point.latencyMs {
-                                    LineMark(
-                                        x: timeValue(point.timestamp), y: latencyValue(latency),
-                                        series: .value(strings(.serviceList), "\(item.id.rawValue)-\(index)")
+                        let points = stroke.compactMap { point -> (Date, Double)? in
+                            guard let latency = point.latencyMs else { return nil }
+                            return (point.timestamp, latency)
+                        }
+                        if points.count >= 2 {
+                            ForEach(points.indices, id: \.self) { pointIndex in
+                                AreaMark(
+                                    x: timeValue(points[pointIndex].0),
+                                    yStart: .value(strings(.chartLatency), 0),
+                                    yEnd: latencyValue(points[pointIndex].1),
+                                    series: .value(strings(.serviceList), "\(item.id.rawValue)-area-\(index)")
+                                )
+                                .interpolationMethod(.linear)
+                                .foregroundStyle(
+                                    LinearGradient(
+                                        colors: [
+                                            item.id.prismColor.opacity(contrast == .increased ? 0.20 : 0.13),
+                                            item.id.prismColor.opacity(0.01),
+                                        ],
+                                        startPoint: .top, endPoint: .bottom
                                     )
-                                    .interpolationMethod(.linear)
-                                    .foregroundStyle(item.id.prismColor)
-                                    .lineStyle(StrokeStyle(lineWidth: lineWidth, dash: dash(for: item.id)))
-                                }
+                                )
+                            }
+                        }
+                        if points.count == 1, let point = points.first {
+                            PointMark(x: timeValue(point.0), y: latencyValue(point.1))
+                                .foregroundStyle(item.id.prismColor)
+                                .symbolSize(22)
+                        } else {
+                            ForEach(points.indices, id: \.self) { pointIndex in
+                                LineMark(
+                                    x: timeValue(points[pointIndex].0), y: latencyValue(points[pointIndex].1),
+                                    series: .value(strings(.serviceList), "\(item.id.rawValue)-\(index)")
+                                )
+                                .interpolationMethod(.linear)
+                                .foregroundStyle(item.id.prismColor)
+                                .lineStyle(StrokeStyle(
+                                    lineWidth: lineWidth, lineCap: .round, lineJoin: .round,
+                                    dash: dash(for: item.id)
+                                ))
                             }
                         }
                     }
+                    if let latest = item.readings.last(where: { $0.latency != nil }),
+                       let latency = latest.latency {
+                        PointMark(x: timeValue(latest.timestamp), y: latencyValue(latency))
+                            .symbol {
+                                Circle()
+                                    .fill(item.id.prismColor)
+                                    .frame(width: 7, height: 7)
+                                    .overlay {
+                                        Circle().stroke(
+                                            Color(nsColor: .windowBackgroundColor).opacity(0.95), lineWidth: 1.5
+                                        )
+                                    }
+                            }
+                            .accessibilityLabel(strings.service(item.id))
+                            .accessibilityValue(PrismFormat.milliseconds(latency))
+                    }
                     ForEach(item.nodeSwitches, id: \.timestamp) { event in
                         RuleMark(x: timeValue(event.timestamp))
-                            .foregroundStyle(item.id.prismColor.opacity(contrast == .increased ? 1 : 0.65))
-                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                            .foregroundStyle(item.id.prismColor.opacity(contrast == .increased ? 0.85 : 0.42))
+                            .lineStyle(StrokeStyle(lineWidth: 1, lineCap: .round, dash: [2.5, 3]))
                             .accessibilityLabel(strings(.chartNodeSwitch))
                             .accessibilityValue(strings.date(event.timestamp))
                     }
                     ForEach(item.issues, id: \.timestamp) { event in
                         PointMark(x: timeValue(event.timestamp), y: latencyValue(eventLane(item.id)))
                             .foregroundStyle(item.id.prismColor)
-                            .symbol { eventImage(event.kind).font(.system(size: 7, weight: .bold)) }
+                            .symbol { eventImage(event.kind).font(.system(size: 7.5, weight: .bold)) }
                             .accessibilityLabel(item.label(for: event, strings: strings))
                             .accessibilityValue(strings.date(event.timestamp))
                     }
@@ -300,14 +342,19 @@ private struct PrismChartPlot: View {
             .chartYScale(domain: yMinimum...yMaximum)
             // Keep the newest timestamp label inside the plot: without trailing
             // plot padding the last label is clipped to "1…".
-            .chartPlotStyle { $0.padding(.trailing, 12) }
+            .chartPlotStyle { $0.padding(.trailing, 12).padding(.top, 4) }
             .chartXAxis {
                 AxisMarks(preset: .aligned, values: .automatic(desiredCount: 4)) { mark in
-                    AxisGridLine()
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                        .foregroundStyle(Color.primary.opacity(0.045))
+                    AxisTick(length: 3, stroke: StrokeStyle(lineWidth: 1))
+                        .foregroundStyle(Color.primary.opacity(0.16))
                     AxisValueLabel {
                         if let date = mark.as(Date.self) {
                             Text(date.formatted(axisDateStyle))
+                                .font(.system(size: 10, weight: .medium))
                                 .monospacedDigit()
+                                .foregroundStyle(.secondary)
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                         }
@@ -317,37 +364,54 @@ private struct PrismChartPlot: View {
             .chartYAxis {
                 AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { mark in
                     if let value = mark.as(Double.self), value >= 0 {
-                        AxisGridLine()
-                        AxisValueLabel { Text(PrismFormat.milliseconds(value)).monospacedDigit() }
+                        AxisGridLine(stroke: StrokeStyle(lineWidth: 1, dash: value == 0 ? [] : [2, 3]))
+                            .foregroundStyle(Color.primary.opacity(value == 0 ? 0.11 : 0.055))
+                        AxisValueLabel {
+                            Text(PrismFormat.milliseconds(value))
+                                .font(.system(size: 10, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
             .chartOverlay { proxy in
                 PrismChartHoverOverlay(proxy: proxy, series: series, domain: domain)
             }
-            .frame(height: 119)
+            .frame(height: chartHeight)
             .accessibilityLabel(strings(.trend))
 
-            HStack(spacing: 10) {
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: series.count == 1 ? 200 : 142), spacing: 7, alignment: .leading)],
+                alignment: .leading, spacing: 7
+            ) {
                 ForEach(series) { item in
-                    HStack(spacing: 3) {
-                        Path { path in
-                            path.move(to: CGPoint(x: 0, y: 3))
-                            path.addLine(to: CGPoint(x: 12, y: 3))
-                        }
-                        .stroke(item.id.prismColor, style: StrokeStyle(lineWidth: lineWidth, dash: dash(for: item.id)))
-                        .frame(width: 12, height: 6)
-                        .accessibilityHidden(true)
-                        Text(strings.service(item.id)).lineLimit(1)
+                    HStack(spacing: 6) {
+                        legendSwatch(for: item.id)
+                        Text(strings.service(item.id))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer(minLength: 3)
+                        Text(item.trend.latestLatencyMs.map { PrismFormat.milliseconds($0) } ?? strings(.noData))
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4.5)
+                    .background {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.primary.opacity(contrast == .increased ? 0.07 : 0.04))
                     }
                     .help(item.trend.peakLatencyMs.map { strings(.chartPeak, PrismFormat.milliseconds($0)) } ?? strings(.noSamples))
+                    .accessibilityElement(children: .combine)
                 }
             }
-            .font(.system(size: 10, weight: .medium))
-            .foregroundStyle(.secondary)
 
             if hasFailures || hasSwitches {
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     if hasFailures {
                         Label(strings(.chartTimeOut), systemImage: "clock")
                         Label(strings(.chartFailure), systemImage: "multiply")
@@ -359,13 +423,29 @@ private struct PrismChartPlot: View {
                         }
                     }
                 }
-                .font(.system(size: 10))
+                .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(.secondary)
                 .help(strings(.chartMarkers))
             }
         }
-        .padding(9)
+        .padding(12)
         .modifier(PrismChartBackdrop())
+    }
+
+    private func legendSwatch(for service: ServiceID) -> some View {
+        Canvas { context, size in
+            var line = Path()
+            line.move(to: CGPoint(x: 1, y: size.height / 2))
+            line.addLine(to: CGPoint(x: size.width - 5, y: size.height / 2))
+            context.stroke(
+                line, with: .color(service.prismColor),
+                style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, dash: dash(for: service))
+            )
+            let dot = Path(ellipseIn: CGRect(x: size.width - 6, y: size.height / 2 - 2.5, width: 5, height: 5))
+            context.fill(dot, with: .color(service.prismColor))
+        }
+        .frame(width: 20, height: 8)
+        .accessibilityHidden(true)
     }
 
     private func timeValue(_ date: Date) -> PlottableValue<Date> { .value(strings(.chartTime), date) }
@@ -388,9 +468,9 @@ private struct PrismChartPlot: View {
     private func dash(for service: ServiceID) -> [CGFloat] {
         switch service {
         case .chatgpt: []
-        case .claude: [5, 2]
-        case .gemini: [2, 2]
-        case .antigravity: [7, 2, 2, 2]
+        case .claude: [6, 3]
+        case .gemini: [2, 2.5]
+        case .antigravity: [8, 2.5, 2, 2.5]
         }
     }
 }
@@ -504,25 +584,67 @@ struct PrismSparkline: View, @MainActor Equatable {
 
     var body: some View {
         Canvas { context, size in
-            let peak = max(series.trend.peakLatencyMs ?? 0, 1)
+            let values = series.strokes.flatMap { $0.compactMap(\.latencyMs) }
+            guard let minimum = values.min(), let maximum = values.max() else { return }
+            let span = max(maximum - minimum, max(maximum * 0.18, 1))
+            let lower = max(0, minimum - span * 0.16)
+            let upper = maximum + span * 0.16
+            let range = max(upper - lower, 1)
             let duration = max(domain.upperBound.timeIntervalSince(domain.lowerBound), 1)
-            let style = GraphicsContext.Shading.color(series.id.prismColor)
+            let insetX: CGFloat = 4
+            let insetTop: CGFloat = 3.5
+            let insetBottom: CGFloat = 4
+            let color = series.id.prismColor
+            let lineWidth: CGFloat = contrast == .increased ? 1.9 : 1.45
+
+            func point(_ timestamp: Date, _ latency: Double) -> CGPoint {
+                let fraction = min(max(timestamp.timeIntervalSince(domain.lowerBound) / duration, 0), 1)
+                let normalized = (latency - lower) / range
+                return CGPoint(
+                    x: insetX + (size.width - insetX * 2) * fraction,
+                    y: size.height - insetBottom - (size.height - insetTop - insetBottom) * normalized
+                )
+            }
+
+            var latestPoint: CGPoint?
             for stroke in series.strokes {
                 let points = stroke.compactMap { sample -> CGPoint? in
                     guard let latency = sample.latencyMs else { return nil }
-                    return CGPoint(
-                        x: 2 + (size.width - 4) * sample.timestamp.timeIntervalSince(domain.lowerBound) / duration,
-                        y: size.height - 2 - (size.height - 4) * latency / peak
-                    )
+                    return point(sample.timestamp, latency)
                 }
-                guard let first = points.first else { continue }
+                guard let first = points.first, let last = points.last else { continue }
                 if points.count == 1 {
-                    context.fill(Path(ellipseIn: CGRect(x: first.x - 1.5, y: first.y - 1.5, width: 3, height: 3)), with: style)
+                    let halo = Path(ellipseIn: CGRect(x: first.x - 2.5, y: first.y - 2.5, width: 5, height: 5))
+                    context.fill(halo, with: .color(color.opacity(0.22)))
+                    let dot = Path(ellipseIn: CGRect(x: first.x - 1.25, y: first.y - 1.25, width: 2.5, height: 2.5))
+                    context.fill(dot, with: .color(color))
                 } else {
+                    var area = Path()
+                    area.move(to: CGPoint(x: first.x, y: size.height - 0.5))
+                    for item in points { area.addLine(to: item) }
+                    area.addLine(to: CGPoint(x: last.x, y: size.height - 0.5))
+                    area.closeSubpath()
+                    context.fill(area, with: .linearGradient(
+                        Gradient(colors: [color.opacity(contrast == .increased ? 0.24 : 0.17), color.opacity(0.015)]),
+                        startPoint: CGPoint(x: 0, y: 0), endPoint: CGPoint(x: 0, y: size.height)
+                    ))
                     var line = Path()
                     line.addLines(points)
-                    context.stroke(line, with: style, style: StrokeStyle(lineWidth: contrast == .increased ? 1.75 : 1.15, lineCap: .round))
+                    context.stroke(line, with: .color(color), style: StrokeStyle(
+                        lineWidth: lineWidth, lineCap: .round, lineJoin: .round
+                    ))
                 }
+                latestPoint = last
+            }
+            if let latestPoint {
+                let halo = Path(ellipseIn: CGRect(
+                    x: latestPoint.x - 3, y: latestPoint.y - 3, width: 6, height: 6
+                ))
+                context.fill(halo, with: .color(color.opacity(0.20)))
+                let dot = Path(ellipseIn: CGRect(
+                    x: latestPoint.x - 1.6, y: latestPoint.y - 1.6, width: 3.2, height: 3.2
+                ))
+                context.fill(dot, with: .color(color))
             }
         }
         .accessibilityHidden(true)

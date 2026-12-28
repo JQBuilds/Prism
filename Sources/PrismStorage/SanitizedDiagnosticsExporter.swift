@@ -30,6 +30,7 @@ public struct SanitizedSettingsSummary: Codable, Sendable, Hashable {
     public let icmpEnabled: Bool
     public let icmpProbeMode: String
     public let icmpEntryAuthorized: Bool
+    public let icmpTrustLocalConfig: Bool
     public let appearancePreference: String
 }
 
@@ -156,6 +157,7 @@ public struct SanitizedDiagnosticsExporter: Sendable {
             icmpEnabled: settings.isICMPEnabled,
             icmpProbeMode: redact(settings.icmpProbeMode.rawValue),
             icmpEntryAuthorized: IcmpEntryAddress.isValidRemoteIPv4(settings.authorizedICMPEntryHost ?? ""),
+            icmpTrustLocalConfig: settings.icmpTrustLocalConfig,
             appearancePreference: redact(settings.appearancePreference.rawValue)
         )
         let serviceSummaries = windows
@@ -319,7 +321,7 @@ public struct SanitizedDiagnosticsExporter: Sendable {
             "- 节能模式：\(report.settings.energySavingEnabled ? "开启" : "关闭")",
             "- 通知：\(report.settings.notificationsEnabled ? "开启" : "关闭")",
             "- Antigravity 渠道：\(report.settings.antigravityChannel)",
-            "- ICMP：\(report.settings.icmpEnabled ? "开启" : "关闭") · 模式：\(report.settings.icmpProbeMode) · 已授权端点：\(report.settings.icmpEntryAuthorized ? "是" : "否")",
+            "- ICMP：\(report.settings.icmpEnabled ? "开启" : "关闭") · 模式：\(report.settings.icmpProbeMode) · 已授权端点：\(report.settings.icmpEntryAuthorized ? "是" : "否") · 本机可信配置授权：\(report.settings.icmpTrustLocalConfig ? "是" : "否")",
             "- 外观：\(report.settings.appearancePreference)",
             "",
             "## 代理摘要",
