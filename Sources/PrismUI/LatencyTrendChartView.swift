@@ -174,31 +174,17 @@ public struct LatencyTrendChartView: View {
         let range = model.selectedTimeRange
         let series = visible.map { model.plotSeries(for: $0, range: range, now: now) }
         let domain = now - Double(range.duration.components.seconds)...now
+        let hasFailures = series.contains { !$0.issues.isEmpty }
+        let hasSwitches = series.contains { !$0.nodeSwitches.isEmpty }
 
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                PrismSectionTitle(title: strings(.sectionTrend))
-                Spacer(minLength: 4)
-                GlassEffectContainer(spacing: 5) {
-                    HStack(spacing: 6) {
-                        filterMenu(strings.range(range), label: strings(.range)) {
-                            Picker(strings(.range), selection: $model.selectedTimeRange) {
-                                ForEach(ChartTimeRange.allCases, id: \.self) { option in
-                                    Text(strings.range(option)).tag(option)
-                                }
-                            }
-                        }
-                        filterMenu(selection.map(strings.service) ?? strings(.allServices), label: strings(.filter)) {
-                            Picker(strings(.filter), selection: $model.selectedChartService) {
-                                Text(strings(.allServices)).tag(nil as ServiceID?)
-                                ForEach(enabled, id: \.self) { service in
-                                    Text(strings.service(service)).tag(Optional(service))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            // The event key sits right after the section title, out of the
+            // plot so it never covers the latency lines. Chinese labels are
+            // short enough to fit beside the title and menus; English falls
+            // back to the icon-only form with the same tooltip.
+            headerRow(range: range, selection: selection, enabled: enabled,
+                      hasFailures: hasFailures, hasSwitches: hasSwitches,
+                      labeledKey: !strings.isEnglish)
 
             if series.allSatisfy({ $0.readings.isEmpty }) {
                 Text(strings(.chartEmpty))
@@ -216,6 +202,77 @@ public struct LatencyTrendChartView: View {
     private struct ChartSelection: Hashable {
         let range: ChartTimeRange
         let service: ServiceID?
+    }
+
+    /// Section header: title, optional event key right after it, then the
+    /// range/service glass menus pinned to the trailing edge.
+    @ViewBuilder
+    private func headerRow(
+        range: ChartTimeRange, selection: ServiceID?, enabled: [ServiceID],
+        hasFailures: Bool, hasSwitches: Bool, labeledKey: Bool
+    ) -> some View {
+        HStack(spacing: 6) {
+            PrismSectionTitle(title: strings(.sectionTrend), expands: false)
+            if hasFailures || hasSwitches {
+                eventKey(hasFailures: hasFailures, hasSwitches: hasSwitches, labeled: labeledKey)
+            }
+            Spacer(minLength: 4)
+            GlassEffectContainer(spacing: 5) {
+                HStack(spacing: 6) {
+                    filterMenu(strings.range(range), label: strings(.range)) {
+                        Picker(strings(.range), selection: $model.selectedTimeRange) {
+                            ForEach(ChartTimeRange.allCases, id: \.self) { option in
+                                Text(strings.range(option)).tag(option)
+                            }
+                        }
+                    }
+                    filterMenu(selection.map(strings.service) ?? strings(.allServices), label: strings(.filter)) {
+                        Picker(strings(.filter), selection: $model.selectedChartService) {
+                            Text(strings(.allServices)).tag(nil as ServiceID?)
+                            ForEach(enabled, id: \.self) { service in
+                                Text(strings.service(service)).tag(Optional(service))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Compact event-marker key shown beside the section title. `labeled`
+    /// renders the full words; the icon-only fallback keeps the same meaning
+    /// via tooltip and accessibility label when the localized words do not fit.
+    private func eventKey(hasFailures: Bool, hasSwitches: Bool, labeled: Bool) -> some View {
+        HStack(spacing: labeled ? 7 : 6) {
+            if hasFailures {
+                if labeled {
+                    Label(strings(.chartTimeOut), systemImage: "clock")
+                    Label(strings(.chartFailure), systemImage: "multiply")
+                } else {
+                    Image(systemName: "clock")
+                    Image(systemName: "multiply")
+                }
+            }
+            if hasSwitches {
+                HStack(spacing: 4) {
+                    PrismRouteSwitchGlyph(height: 9)
+                    if labeled { Text(strings(.chartNodeSwitch)) }
+                }
+            }
+        }
+        .font(.system(size: 9.5, weight: .medium))
+        .foregroundStyle(.secondary)
+        .labelStyle(.titleAndIcon)
+        .imageScale(.small)
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.horizontal, labeled ? 6 : 5)
+        .padding(.vertical, 2.5)
+        .background(Color.primary.opacity(0.05), in: Capsule())
+        .overlay { Capsule().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5) }
+        .help(strings(.chartMarkers))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(strings(.chartMarkers))
     }
 
     private func filterMenu<MenuContent: View>(
@@ -256,7 +313,6 @@ private struct PrismChartPlot: View {
     }
 
     private var hasFailures: Bool { series.contains { !$0.issues.isEmpty } }
-    private var hasSwitches: Bool { series.contains { !$0.nodeSwitches.isEmpty } }
     private var yMinimum: Double { hasFailures ? -yMaximum * 0.20 : 0 }
     private var lineWidth: CGFloat { contrast == .increased ? 2.4 : 1.9 }
     private var chartHeight: CGFloat { 148 }
@@ -382,49 +438,12 @@ private struct PrismChartPlot: View {
                 PrismChartHoverOverlay(proxy: proxy, series: series, domain: domain)
             }
             .frame(height: chartHeight)
-            .overlay(alignment: .topTrailing) {
-                if hasFailures || hasSwitches {
-                    eventKey
-                        .padding(.top, 1)
-                        .padding(.trailing, 1)
-                }
-            }
             .accessibilityLabel(strings(.trend))
 
             legendGrid
         }
         .padding(10)
         .modifier(PrismChartBackdrop(tint: cardTint))
-    }
-
-    /// Event-marker key, tucked into the plot's top-right headroom so it no
-    /// longer claims a caption row of its own under the legend.
-    private var eventKey: some View {
-        HStack(spacing: 7) {
-            if hasFailures {
-                Label(strings(.chartTimeOut), systemImage: "clock")
-                Label(strings(.chartFailure), systemImage: "multiply")
-            }
-            if hasSwitches {
-                HStack(spacing: 4) {
-                    PrismRouteSwitchGlyph(height: 9)
-                    Text(strings(.chartNodeSwitch))
-                }
-            }
-        }
-        .font(.system(size: 9.5, weight: .medium))
-        .foregroundStyle(.secondary)
-        .labelStyle(.titleAndIcon)
-        .imageScale(.small)
-        .lineLimit(1)
-        .fixedSize(horizontal: true, vertical: false)
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
-        .background(Color(nsColor: .windowBackgroundColor).opacity(0.78), in: Capsule())
-        .overlay { Capsule().strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5) }
-        .help(strings(.chartMarkers))
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 
     @ViewBuilder

@@ -73,15 +73,20 @@ struct PrismHairline: View {
 }
 
 /// Control Center–style section heading: compact semibold secondary, left aligned.
+/// Set `expands` to false when a compact accessory (such as the trend chart's
+/// event key) should sit immediately after the title instead of at the far edge.
 struct PrismSectionTitle: View {
     let title: String
+    var expands = true
 
     var body: some View {
         Text(title)
             .font(.system(size: 11.5, weight: .semibold))
             .tracking(0.25)
             .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(maxWidth: expands ? .infinity : nil, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
     }
 }
