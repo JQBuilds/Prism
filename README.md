@@ -7,7 +7,15 @@ Prism 是一款原生 macOS 菜单栏应用，专注于两件相互独立、互�
 
 Prism 不是代理客户端，也不修改任何代理配置、系统代理、TUN、DNS、IPv6 或系统路由。所有测量、统计与历史存储均在本地完成，无云端遥测或追踪。
 
-> 当前发布候选版本：**Prism 1.2.8 (build 13)** · 目标仓库：`JQBuilds/Prism` · 架构：`arm64`
+> 当前发布候选版本：**Prism 1.2.9 (build 14)** · 目标仓库：`JQBuilds/Prism` · 架构：`arm64`
+
+---
+
+## 1.2.9 核心更新
+
+- **趋势图事件题注移到区块标题后**：超时、失败/异常、路径切换的图例胶囊从图表右上角移到“延迟趋势”标题与时间范围/服务筛选菜单之间，不再浮在绘图区遮挡延迟曲线；仅存在对应事件时显示，图表内只保留三列服务图例。
+- **中文完整标签、英文图标回退**：中文界面显示“超时 / 失败 / 异常 / 路径切换”完整文字胶囊；英文界面因 392 pt 宽度不足以同时容纳标题、完整英文标签与筛选菜单，回退为仅图标胶囊（时钟 / 乘号 / 虚线），保留悬停提示与无障碍标签。
+- **保持 1.2.8 的区块玻璃卡片、健康色边框、紧凑排版与面板通透度，以及既有网络、ICMP、图表、菜单栏与安全更新/回滚能力不变。**
 
 ---
 
@@ -141,8 +149,8 @@ rm -rf /tmp/Prism.iconset
 打包完成后会在 `dist/` 生成并校验以下交付物：
 
 - `dist/Prism.app`
-- `dist/Prism-1.2.8-macOS-arm64.dmg`
-- `dist/Prism-1.2.8-macOS-arm64.zip`
+- `dist/Prism-1.2.9-macOS-arm64.dmg`
+- `dist/Prism-1.2.9-macOS-arm64.zip`
 - `dist/SHA256SUMS.txt`
 
 验证校验和：
@@ -182,7 +190,7 @@ Prism-Public-Release/
 ├── Package.swift                  # SwiftPM 清单（Swift 6.2，macOS 26+）
 ├── README.md                      # 项目说明、更新与签名策略、构建与发布流程
 ├── Resources/
-│   ├── Info.plist                 # Bundle 配置（v1.2.8, build 13, JQBuilds/Prism）
+│   ├── Info.plist                 # Bundle 配置（v1.2.9, build 14, JQBuilds/Prism）
 │   └── AppIcon.icns               # 极简黑白几何三棱镜应用图标
 ├── Scripts/
 │   ├── GenerateAppIcon.swift      # 确定性矢量图标构建脚本（与 PrismBrandMark 同源几何）
