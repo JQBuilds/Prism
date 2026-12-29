@@ -55,15 +55,9 @@ public enum PrismCrossDiagnosisStore {
 
 struct PrismCrossDiagnosisSummary: Equatable {
     let isCompact: Bool
-    let compactSummary: String
     let details: [PrismCrossDiagnosisLine]
 
-    init(
-        lines: [PrismCrossDiagnosisLine],
-        strings: PrismStrings,
-        localWarning: DiagnosticFinding? = nil,
-        isLocalDegraded: Bool = false
-    ) {
+    init(lines: [PrismCrossDiagnosisLine], strings: PrismStrings) {
         let displayedServices = StatusProviderID.independentlyReported.map(\.relatedServiceID)
         let ordered = displayedServices.compactMap { service in
             lines.first { $0.service == service }
@@ -72,25 +66,8 @@ struct PrismCrossDiagnosisSummary: Equatable {
         if ordered.count == displayedServices.count, anomalies.isEmpty {
             isCompact = true
             details = []
-            if localWarning?.code == "sharedLinkCongestion" {
-                compactSummary = strings.localized(
-                    "本地可达但延迟偏高，官方状态正常",
-                    "High latency; official status healthy"
-                )
-            } else if localWarning != nil || isLocalDegraded {
-                compactSummary = strings.localized(
-                    "本地可达但需关注，官方状态正常",
-                    "Local warning; official status healthy"
-                )
-            } else {
-                compactSummary = strings.localized(
-                    "本地网络与官方状态均正常",
-                    "Local network and official status are healthy"
-                )
-            }
         } else {
             isCompact = false
-            compactSummary = ""
             details = anomalies.isEmpty ? ordered : anomalies
         }
     }
@@ -322,23 +299,18 @@ public struct PrismPopoverView: View {
         let summary = model.menuBarSummary(now: now)
         let health = PrismHealthReadout(model: model, summary: summary)
         let diagnoses = crossDiagnosisLines
-        return VStack(alignment: .leading, spacing: 0) {
+        let cross = PrismCrossDiagnosisSummary(lines: diagnoses, strings: strings)
+        return VStack(alignment: .leading, spacing: 14) {
             proxySection(health: health, summary: summary)
             if let warning = health.warning {
-                PrismSectionDivider()
                 PrismDiagnosticBanner(finding: warning)
             }
-            if !diagnoses.isEmpty {
-                PrismSectionDivider()
-                crossDiagnosisSection(diagnoses, health: health)
+            if !diagnoses.isEmpty, !cross.isCompact {
+                crossDiagnosisSection(cross)
             }
-            PrismSectionDivider()
             services(summary: summary, now: now)
-            PrismSectionDivider()
             PrismHealthSection(health: health, icmp: model.icmpStatus, icmpScope: model.icmpScope)
-            PrismSectionDivider()
             LatencyTrendChartView(model: model, now: now)
-            PrismSectionDivider()
             footer(at: now)
         }
     }
@@ -355,45 +327,45 @@ public struct PrismPopoverView: View {
         }
     }
 
-    @ViewBuilder
-    private func crossDiagnosisSection(_ lines: [PrismCrossDiagnosisLine], health: PrismHealthReadout) -> some View {
-        let summary = PrismCrossDiagnosisSummary(
-            lines: lines,
-            strings: strings,
-            localWarning: health.warning,
-            isLocalDegraded: health.hasLocalAttention
-        )
-        if summary.isCompact {
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(strings.localized("本地 × 官方诊断", "Local × official diagnosis"))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                Text("·")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
-                Text(summary.compactSummary)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                Spacer(minLength: 0)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(strings.localized("本地 × 官方诊断", "Local and official diagnosis"))
-            .accessibilityValue(summary.compactSummary)
-        } else {
-            VStack(alignment: .leading, spacing: 6) {
-                PrismSectionTitle(title: strings.localized("本地 × 官方诊断", "Local and official diagnosis"))
+    private func crossDiagnosisSection(_ summary: PrismCrossDiagnosisSummary) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            PrismSectionTitle(title: strings.localized("交叉诊断", "Cross-diagnostics"))
+            VStack(alignment: .leading, spacing: 8) {
                 ForEach(summary.details) { line in
-                    Text(strings.service(line.service) + " · " + line.explanation)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Circle()
+                            .fill(crossTint(for: line.diagnosis))
+                            .frame(width: 6, height: 6)
+                            .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1.5 }
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(strings.service(line.service))
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .fixedSize(horizontal: true, vertical: false)
+                            Text(line.explanation)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 }
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 9)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .prismPanelCard(cornerRadius: 10)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(strings.localized("交叉诊断", "Cross-diagnostics"))
+    }
+
+    private func crossTint(for diagnosis: OfficialStatusCrossDiagnosis) -> Color {
+        switch diagnosis {
+        case .localPathIssue, .localIssueWithOfficialUnknown, .officialIssueLocallyReachable:
+            Color(nsColor: .systemOrange)
+        case .corroboratedOfficialIssue, .officialIssue:
+            Color(nsColor: .systemRed)
+        default:
+            .secondary
         }
     }
 
@@ -456,61 +428,76 @@ public struct PrismPopoverView: View {
         case .direct: .modeDirect
         default: .unknown
         }
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+        let connectionTint: Color = if snapshot?.isControllerReachable == true {
+            Color(nsColor: .systemGreen)
+        } else if snapshot == nil {
+            .secondary
+        } else {
+            Color(nsColor: .systemOrange)
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
                 PrismSectionTitle(title: strings(.sectionProxy))
-                Text(proxyConnection(snapshot))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .help(snapshot?.statusSummary ?? proxyConnection(snapshot))
+                Spacer(minLength: 4)
+                PrismMetaPill(
+                    text: proxyConnection(snapshot), icon: "circle.fill",
+                    tint: connectionTint, textTint: .secondary
+                )
+                .help(snapshot?.statusSummary ?? proxyConnection(snapshot))
             }
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Image(systemName: health.symbol)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(health.tint)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 7) {
+                    ZStack {
+                        Circle().fill(health.tint.opacity(0.15)).frame(width: 18, height: 18)
+                        Image(systemName: health.symbol)
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(health.tint)
+                    }
                     .accessibilityHidden(true)
-                Text(strings(health.title))
-                    .font(.system(size: 13, weight: .medium))
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 4)
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(node)
-                    .font(.system(size: 13, weight: .medium))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(node)
-                    .accessibilityLabel(strings(.node))
-                    .accessibilityValue(node)
-                    .layoutPriority(1)
-                Spacer(minLength: 4)
-                if snapshot != nil {
-                    Text(strings(.group) + " " + groupName)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                    Text(strings(health.title))
+                        .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1)
-                        .help(groupName)
-                    Text(strings(mode))
-                        .font(.system(size: 11, weight: .semibold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(Color(nsColor: reduceTransparency ? .controlBackgroundColor : .quaternarySystemFill), in: Capsule())
-                        .fixedSize()
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 4)
+                    if snapshot != nil {
+                        PrismMetaPill(text: strings(mode), tint: .primary)
+                    }
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(node)
+                        .font(.system(size: 13, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(node)
+                        .accessibilityLabel(strings(.node))
+                        .accessibilityValue(node)
+                        .layoutPriority(1)
+                    Spacer(minLength: 4)
+                    if snapshot != nil {
+                        Text(strings(.group) + " · " + groupName)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(groupName)
+                    }
+                }
+                if health.state == .abnormal, let cause = summary.lines.first(where: \.isAbnormal) {
+                    let reason = cause.category.flatMap { $0.isMenuBarAbnormal ? strings.category($0) : nil }
+                        ?? cause.localizedReason(english: strings.isEnglish)
+                    if let reason {
+                        Text("\(strings.service(cause.serviceID)) · \(reason)")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(health.tint)
+                            .lineLimit(1)
+                            .help(summary.localizedTooltipText(english: strings.isEnglish))
+                    }
                 }
             }
-            if health.state == .abnormal, let cause = summary.lines.first(where: \.isAbnormal) {
-                let reason = cause.category.flatMap { $0.isMenuBarAbnormal ? strings.category($0) : nil }
-                    ?? cause.localizedReason(english: strings.isEnglish)
-                if let reason {
-                    Text("\(strings.service(cause.serviceID)) · \(reason)")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .help(summary.localizedTooltipText(english: strings.isEnglish))
-                }
-            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .prismPanelCard()
         }
     }
 
@@ -528,12 +515,12 @@ public struct PrismPopoverView: View {
     }
 
     private func services(summary: MenuBarSummary, now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             PrismSectionTitle(title: strings(.sectionServices))
             VStack(spacing: 0) {
                 ForEach(StatusProviderID.independentlyReported.map(\.relatedServiceID), id: \.self) { service in
                     if service != ServiceID.allCases.first {
-                        PrismHairline().padding(.leading, 32)
+                        PrismHairline().padding(.leading, 45).opacity(0.7)
                     }
                     let enabled = model.settings.enabledServices.contains(service)
                     let line = summary.lines.first { $0.serviceID == service }
@@ -560,6 +547,8 @@ public struct PrismPopoverView: View {
                     }
                 }
             }
+            .padding(.vertical, 3)
+            .prismPanelCard()
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(strings(.serviceList))
@@ -579,32 +568,36 @@ public struct PrismPopoverView: View {
     }
 
     private func footer(at now: Date) -> some View {
-        HStack(spacing: 7) {
-            if let lastUpdate = model.lastUpdatedAt {
-                PrismRelativeUpdateText(date: lastUpdate)
-            } else {
-                Text(strings(.noUpdate))
-            }
-            Spacer(minLength: 3)
-            let title = model.isHighFrequencyMode && model.highFrequencyRemainingSeconds != nil
-                ? strings(.highFrequencyTime, String(max(0, model.highFrequencyRemainingSeconds ?? 0)))
-                : strings(.highFrequency)
-            GlassEffectContainer(spacing: 6) {
-                HStack(spacing: 6) {
-                    Toggle(isOn: Binding(
-                        get: { model.isHighFrequencyMode },
-                        set: { _ in model.actions.onToggleHighFrequency() }
-                    )) {
-                        Text(title).monospacedDigit()
-                    }
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .disabled(model.isPaused)
-                    .help(strings(.highFrequencyNote))
+        VStack(spacing: 0) {
+            PrismHairline().opacity(0.7)
+            HStack(spacing: 7) {
+                if let lastUpdate = model.lastUpdatedAt {
+                    PrismRelativeUpdateText(date: lastUpdate)
+                } else {
+                    Text(strings(.noUpdate))
                 }
+                Spacer(minLength: 3)
+                let title = model.isHighFrequencyMode && model.highFrequencyRemainingSeconds != nil
+                    ? strings(.highFrequencyTime, String(max(0, model.highFrequencyRemainingSeconds ?? 0)))
+                    : strings(.highFrequency)
+                Toggle(isOn: Binding(
+                    get: { model.isHighFrequencyMode },
+                    set: { _ in model.actions.onToggleHighFrequency() }
+                )) {
+                    Text(title).monospacedDigit()
+                }
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .disabled(model.isPaused)
+                .help(strings(.highFrequencyNote))
+                .padding(.leading, 8)
+                .padding(.trailing, 4)
+                .padding(.vertical, 2)
+                .background(Color.primary.opacity(0.04), in: Capsule())
             }
+            .padding(.top, 10)
         }
-        .font(.system(size: 11))
+        .font(.system(size: 10.5, weight: .medium))
         .foregroundStyle(.secondary)
         .lineLimit(1)
     }
@@ -715,9 +708,9 @@ private struct PrismServiceRow: View {
         let phrase = statusPhrase
         ZStack(alignment: .leading) {
             rowHitTarget(state: state, latency: latency, failureText: failureText, phrase: phrase)
-                .frame(maxWidth: .infinity, minHeight: 40)
-                .padding(.horizontal, -6)
-            HStack(spacing: 8) {
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .padding(.horizontal, 4)
+            HStack(spacing: 9) {
                 iconBadgeView
                 nameColumn(stateText: state.text)
                 Group {
@@ -733,29 +726,39 @@ private struct PrismServiceRow: View {
                 statusDot(state)
                 rowChevron
             }
-            .padding(.vertical, 5)
-            .frame(minHeight: 40)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(minHeight: 44)
         }
         .frame(maxWidth: .infinity)
-        .frame(minHeight: 40)
+        .frame(minHeight: 44)
         .onHover { hovered = $0 }
         .accessibilityElement(children: .contain)
     }
 
     private var iconBadgeView: some View {
         let tint: Color = enabled ? service.prismColor : Color.secondary
-        return ZStack {
-            Circle().fill(tint.opacity(0.14))
+        return Group {
             if let image = PrismVendorIcon.image(for: service) {
-                Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
-                    .frame(width: 22, height: 22)
+                Image(nsImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: 25, height: 25)
+                    .opacity(enabled ? 1 : 0.45)
+                    .shadow(color: .black.opacity(0.10), radius: 1, y: 0.5)
             } else {
-                Image(systemName: service.symbolName)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(tint)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(tint.opacity(0.13))
+                    Image(systemName: service.symbolName)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(tint)
+                }
+                .frame(width: 25, height: 25)
             }
         }
-        .frame(width: 24, height: 24)
+        .frame(width: 26, height: 26)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -793,7 +796,7 @@ private struct PrismServiceRow: View {
 
     private var serviceTitle: some View {
         Text(strings.service(service))
-            .font(.system(size: 13, weight: .medium))
+            .font(.system(size: 13, weight: .semibold))
             .lineLimit(1)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -821,42 +824,45 @@ private struct PrismServiceRow: View {
     }
 
     private func latencyColumn(latency: String, failureText: String, phrase: String?) -> some View {
-        VStack(alignment: .trailing, spacing: 1) {
+        VStack(alignment: .trailing, spacing: 2) {
             Text(latency)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 13, weight: .semibold))
                 .monospacedDigit()
             if let phrase {
                 Text(phrase)
-                    .font(.system(size: 11))
+                    .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(Color(nsColor: .systemOrange))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .minimumScaleFactor(0.82)
             } else {
                 Text(failureText)
-                    .font(.system(size: 11))
+                    .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
         }
         .lineLimit(1)
-        .frame(width: 72, alignment: .trailing)
+        .frame(width: 74, alignment: .trailing)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
     private func statusDot(_ state: (text: String, symbol: String, color: Color)) -> some View {
-        Image(systemName: state.symbol)
-            .font(.system(size: 9, weight: .semibold))
-            .foregroundStyle(state.color)
-            .frame(width: 12)
-            .help(state.text)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        ZStack {
+            Circle().fill(state.color.opacity(0.13)).frame(width: 16, height: 16)
+            Image(systemName: state.symbol)
+                .font(.system(size: 8.5, weight: .semibold))
+                .foregroundStyle(state.color)
+        }
+        .frame(width: 16, height: 16)
+        .help(state.text)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private var rowChevron: some View {
         Image(systemName: "chevron.right")
-            .font(.system(size: 8, weight: .semibold))
+            .font(.system(size: 8.5, weight: .semibold))
             .foregroundStyle(.tertiary)
             .frame(width: 8)
             .allowsHitTesting(false)
@@ -875,20 +881,20 @@ private struct PrismServiceRow: View {
         ]
             .compactMap { $0 }.joined(separator: " · ")
         return Button(action: action) {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(hovered || focused ? Color.primary.opacity(0.06) : Color.clear)
-                .frame(maxWidth: .infinity, minHeight: 40)
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(hovered || focused ? Color.primary.opacity(0.055) : Color.clear)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: .infinity, minHeight: 40)
+        .frame(maxWidth: .infinity, minHeight: 44)
         .focused($focused)
         .accessibilityLabel(strings.service(service))
         .accessibilityValue(value)
         .accessibilityHint(strings(.detail))
         .overlay {
             if focused {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .strokeBorder(Color.accentColor, lineWidth: contrast == .increased ? 2 : 1)
             }
         }
@@ -1079,51 +1085,82 @@ private struct PrismHealthSection: View {
     @Environment(\.prismStrings) private var strings
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 6) {
                 PrismSectionTitle(title: strings(.sectionHealth))
-                Text(strings(.score))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Text(health.score(strings))
-                    .font(.system(size: 13, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(health.scoreTint ?? .primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                Button(strings(.scoreHelp), systemImage: "questionmark.circle") { showFormula.toggle() }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .help(strings(.scoreHelp))
-                    .popover(isPresented: $showFormula, arrowEdge: .bottom) {
-                        PrismScoreExplanation()
-                            .padding(15)
-                            .frame(width: 328)
-                    }
+                Spacer(minLength: 4)
+                HStack(spacing: 4) {
+                    Text(strings(.score))
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Text(health.score(strings))
+                        .font(.system(size: 12, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(health.scoreTint ?? .primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Button(strings(.scoreHelp), systemImage: "questionmark.circle") { showFormula.toggle() }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .help(strings(.scoreHelp))
+                        .popover(isPresented: $showFormula, arrowEdge: .bottom) {
+                            PrismScoreExplanation()
+                                .padding(15)
+                                .frame(width: 328)
+                        }
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(Color.primary.opacity(0.045), in: Capsule())
+                .overlay { Capsule().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5) }
             }
-            HStack(alignment: .top, spacing: 6) {
-                metric(.metricJitter, PrismFormat.milliseconds(health.jitter))
-                metric(.metricLoss, PrismFormat.percent(health.requestFailureRate))
-                metric(.metricUptime, PrismFormat.percent(health.availability))
-                metric(.metricAlerts, String(health.anomalyCount))
+            VStack(spacing: 0) {
+                HStack(alignment: .top, spacing: 0) {
+                    metric(.metricJitter, PrismFormat.milliseconds(health.jitter))
+                    metricDivider
+                    metric(.metricLoss, PrismFormat.percent(health.requestFailureRate))
+                    metricDivider
+                    metric(.metricUptime, PrismFormat.percent(health.availability))
+                    metricDivider
+                    metric(.metricAlerts, String(health.anomalyCount))
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 8)
+                PrismHairline().padding(.horizontal, 10).opacity(0.7)
+                PrismICMPReading(status: icmp, scope: icmpScope)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
             }
-            PrismHairline().padding(.vertical, 2)
-            PrismICMPReading(status: icmp, scope: icmpScope)
+            .prismPanelCard()
         }
     }
 
+    private var metricDivider: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.07))
+            .frame(width: 1, height: 27)
+            .padding(.top, 1)
+            .accessibilityHidden(true)
+    }
+
     private func metric(_ label: PrismStrings.Entry, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(strings(label))
-                .font(.system(size: 11))
+                .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
             Text(value)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 14, weight: .semibold))
                 .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 7)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(strings(label))
         .accessibilityValue(value)
@@ -1135,25 +1172,40 @@ private struct PrismDiagnosticBanner: View {
     @Environment(\.prismStrings) private var strings
     @PrismViewState private var showEvidence = false
 
+    private var tint: Color {
+        Color(nsColor: finding.severity == .critical ? .systemRed : .systemOrange)
+    }
+
     var body: some View {
         Button {
             showEvidence.toggle()
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: finding.severity == .critical ? "exclamationmark.octagon" : "exclamationmark.triangle")
-                    .foregroundStyle(Color(nsColor: finding.severity == .critical ? .systemRed : .systemOrange))
+            HStack(spacing: 8) {
+                ZStack {
+                    Circle().fill(tint.opacity(0.14)).frame(width: 22, height: 22)
+                    Image(systemName: finding.severity == .critical ? "exclamationmark.octagon" : "exclamationmark.triangle")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(tint)
+                }
                 Text(finding.title)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
-                Spacer(minLength: 0)
-                Image(systemName: "info.circle").foregroundStyle(.secondary)
+                    .minimumScaleFactor(0.85)
+                Spacer(minLength: 4)
+                Image(systemName: "info.circle")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
             .contentShape(Rectangle())
             .background {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color(nsColor: finding.severity == .critical ? .systemRed : .systemOrange).opacity(0.08))
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(tint.opacity(0.075))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(tint.opacity(0.16), lineWidth: 0.75)
+                    }
             }
         }
         .buttonStyle(.plain)

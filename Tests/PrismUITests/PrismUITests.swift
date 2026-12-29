@@ -993,10 +993,10 @@ func providerOverviewSparklinesUseWiderConsistentWidthAcrossEdgeCases(
     language: InterfaceLanguagePreference,
     appearance: AppearancePreference
 ) {
-    // 1.6x-1.8x of the previous 50 pt width while keeping 16 pt height and 392 pt panel width.
+    // 1.6x-1.8x of the previous 50 pt width while keeping an 18 pt row height and 392 pt panel width.
     #expect(PrismSparkline.rowWidth == 82)
     #expect((80...90).contains(PrismSparkline.rowWidth))
-    #expect(PrismSparkline.rowHeight == 16)
+    #expect(PrismSparkline.rowHeight == 18)
     #expect(PrismPresentation.popoverWidth == 392)
 
     let now = Date()

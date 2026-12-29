@@ -66,22 +66,79 @@ struct PrismHairline: View {
 
     var body: some View {
         Rectangle()
-            .fill(.primary.opacity(contrast == .increased ? 0.39 : 0.12))
+            .fill(.primary.opacity(contrast == .increased ? 0.39 : 0.09))
             .frame(height: 1 / max(displayScale, 1))
             .accessibilityHidden(true)
     }
 }
 
-/// Control Center–style section heading: 12 pt semibold secondary, left aligned.
+/// Control Center–style section heading: compact semibold secondary, left aligned.
 struct PrismSectionTitle: View {
     let title: String
 
     var body: some View {
         Text(title)
-            .font(.system(size: 12, weight: .semibold))
+            .font(.system(size: 11.5, weight: .semibold))
+            .tracking(0.25)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Subtle grouped surface used by the overview panel sections. Keeps the
+/// continuous Liquid Glass feel without heavy card chrome or shadows.
+struct PrismPanelCard: ViewModifier {
+    var cornerRadius: CGFloat = 12
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        content.background {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(reduceTransparency
+                    ? AnyShapeStyle(Color(nsColor: .controlBackgroundColor))
+                    : AnyShapeStyle(LinearGradient(
+                        colors: [Color.primary.opacity(0.045), Color.primary.opacity(0.022)],
+                        startPoint: .top, endPoint: .bottom
+                    )))
+                .overlay {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.065), lineWidth: 0.75)
+                }
+        }
+    }
+}
+
+extension View {
+    func prismPanelCard(cornerRadius: CGFloat = 12) -> some View {
+        modifier(PrismPanelCard(cornerRadius: cornerRadius))
+    }
+}
+
+/// Small neutral metadata capsule (mode, connection state, score).
+struct PrismMetaPill: View {
+    let text: String
+    var icon: String? = nil
+    var tint: Color = .secondary
+    var textTint: Color? = nil
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let icon {
+                Image(systemName: icon)
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(tint)
+            }
+            Text(text)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(textTint ?? tint)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(tint.opacity(0.09), in: Capsule())
+        .overlay { Capsule().strokeBorder(tint.opacity(0.10), lineWidth: 0.5) }
     }
 }
 
@@ -94,15 +151,12 @@ struct PrismSectionDivider: View {
     }
 }
 
-/// Barely-there backing for the chart plot without any border or card frame.
+/// Restrained grouped surface for the trend chart and its legend.
 struct PrismChartBackdrop: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     func body(content: Content) -> some View {
-        content.background {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(reduceTransparency ? Color(nsColor: .controlBackgroundColor) : Color.primary.opacity(0.035))
-        }
+        content.prismPanelCard(cornerRadius: 12)
     }
 }
 
@@ -182,21 +236,21 @@ struct PrismICMPReading: View {
         // Left label, right value column: aligned with `PrismKeyValueRow`.
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(strings(.icmpLoss))
+                .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Spacer(minLength: 12)
             VStack(alignment: .trailing, spacing: 2) {
                 Text(value)
+                    .font(.system(size: 12.5, weight: .semibold))
                     .monospacedDigit()
-                    .fontWeight(.medium)
                     .foregroundStyle(valueColor ?? .primary)
                 Text(note)
-                    .font(.system(size: 11))
+                    .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.trailing)
             }
         }
-        .font(.system(size: 12))
         .help(note)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(strings(.icmpLoss))
