@@ -155,13 +155,15 @@ extension PrismUIModel {
 public struct LatencyTrendChartView: View {
     @Bindable private var model: PrismUIModel
     private let now: Date
+    private let cardTint: Color?
     @Environment(\.prismStrings) private var strings
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(model: PrismUIModel, now: Date = .now) {
+    public init(model: PrismUIModel, now: Date = .now, cardTint: Color? = nil) {
         self.model = model
         self.now = now
+        self.cardTint = cardTint
     }
 
     public var body: some View {
@@ -173,7 +175,7 @@ public struct LatencyTrendChartView: View {
         let series = visible.map { model.plotSeries(for: $0, range: range, now: now) }
         let domain = now - Double(range.duration.components.seconds)...now
 
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 PrismSectionTitle(title: strings(.sectionTrend))
                 Spacer(minLength: 4)
@@ -203,9 +205,9 @@ public struct LatencyTrendChartView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 118)
-                    .modifier(PrismChartBackdrop())
+                    .modifier(PrismChartBackdrop(tint: cardTint))
             } else {
-                PrismChartPlot(series: series, domain: domain, range: range)
+                PrismChartPlot(series: series, domain: domain, range: range, cardTint: cardTint)
                     .id(ChartSelection(range: range, service: selection))
             }
         }
@@ -244,6 +246,7 @@ private struct PrismChartPlot: View {
     let series: [PrismPlotSeries]
     let domain: ClosedRange<Date>
     let range: ChartTimeRange
+    var cardTint: Color? = nil
     @Environment(\.prismStrings) private var strings
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -259,7 +262,7 @@ private struct PrismChartPlot: View {
     private var chartHeight: CGFloat { 148 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             Chart {
                 ForEach(series) { item in
                     ForEach(Array(item.strokes.enumerated()), id: \.offset) { index, stroke in
@@ -379,30 +382,49 @@ private struct PrismChartPlot: View {
                 PrismChartHoverOverlay(proxy: proxy, series: series, domain: domain)
             }
             .frame(height: chartHeight)
+            .overlay(alignment: .topTrailing) {
+                if hasFailures || hasSwitches {
+                    eventKey
+                        .padding(.top, 1)
+                        .padding(.trailing, 1)
+                }
+            }
             .accessibilityLabel(strings(.trend))
 
             legendGrid
+        }
+        .padding(10)
+        .modifier(PrismChartBackdrop(tint: cardTint))
+    }
 
-            if hasFailures || hasSwitches {
-                HStack(spacing: 12) {
-                    if hasFailures {
-                        Label(strings(.chartTimeOut), systemImage: "clock")
-                        Label(strings(.chartFailure), systemImage: "multiply")
-                    }
-                    if hasSwitches {
-                        HStack(spacing: 4) {
-                            PrismRouteSwitchGlyph()
-                            Text(strings(.chartNodeSwitch))
-                        }
-                    }
+    /// Event-marker key, tucked into the plot's top-right headroom so it no
+    /// longer claims a caption row of its own under the legend.
+    private var eventKey: some View {
+        HStack(spacing: 7) {
+            if hasFailures {
+                Label(strings(.chartTimeOut), systemImage: "clock")
+                Label(strings(.chartFailure), systemImage: "multiply")
+            }
+            if hasSwitches {
+                HStack(spacing: 4) {
+                    PrismRouteSwitchGlyph(height: 9)
+                    Text(strings(.chartNodeSwitch))
                 }
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.secondary)
-                .help(strings(.chartMarkers))
             }
         }
-        .padding(12)
-        .modifier(PrismChartBackdrop())
+        .font(.system(size: 9.5, weight: .medium))
+        .foregroundStyle(.secondary)
+        .labelStyle(.titleAndIcon)
+        .imageScale(.small)
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(Color(nsColor: .windowBackgroundColor).opacity(0.78), in: Capsule())
+        .overlay { Capsule().strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5) }
+        .help(strings(.chartMarkers))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -427,7 +449,7 @@ private struct PrismChartPlot: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
+                    .padding(.vertical, 4)
                     .background { legendChipBackdrop }
                     .help(item.trend.peakLatencyMs.map { strings(.chartPeak, PrismFormat.milliseconds($0)) } ?? strings(.noSamples))
                     .accessibilityElement(children: .combine)

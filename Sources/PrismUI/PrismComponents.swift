@@ -86,32 +86,120 @@ struct PrismSectionTitle: View {
     }
 }
 
-/// Subtle grouped surface used by the overview panel sections. Keeps the
-/// continuous Liquid Glass feel without heavy card chrome or shadows.
+/// Liquid-glass grouped surface used by the overview panel sections. The panel
+/// shell already owns the native glass material, so each card layers a neutral
+/// translucent fill, a pooled top-leading sheen, a crisp rim highlight and a
+/// soft drop shadow; only the border carries the section's health color.
 struct PrismPanelCard: ViewModifier {
     var cornerRadius: CGFloat = 12
+    var tint: Color? = nil
+    var borderStrength: Double = 0.62
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+    }
+
+    private var borderStyle: LinearGradient {
+        let boost: Double = contrast == .increased ? 1.4 : 1
+        if let tint {
+            return LinearGradient(
+                colors: [
+                    tint.opacity(min(1, borderStrength * boost)),
+                    tint.opacity(min(1, borderStrength * 0.52 * boost)),
+                ],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+        }
+        return LinearGradient(
+            colors: [Color.primary.opacity(0.18 * boost), Color.primary.opacity(0.07 * boost)],
+            startPoint: .topLeading, endPoint: .bottomTrailing
+        )
+    }
+
+    /// Neutral translucent glass base (no health tint). Degrades to an opaque
+    /// semantic surface when the user turns on Reduce Transparency.
+    private var baseFill: AnyShapeStyle {
+        if reduceTransparency {
+            return AnyShapeStyle(Color(nsColor: .controlBackgroundColor))
+        }
+        return AnyShapeStyle(LinearGradient(
+            colors: [
+                Color.white.opacity(colorScheme == .dark ? 0.075 : 0.34),
+                Color.white.opacity(colorScheme == .dark ? 0.035 : 0.15),
+                Color.primary.opacity(colorScheme == .dark ? 0.04 : 0.025),
+            ],
+            startPoint: .topLeading, endPoint: .bottomTrailing
+        ))
+    }
+
+    /// Specular sheen pooled in the top-leading corner, as if light catches a
+    /// curved glass edge.
+    private var sheen: RadialGradient {
+        RadialGradient(
+            colors: [
+                Color.white.opacity(colorScheme == .dark ? 0.18 : 0.52),
+                Color.white.opacity(colorScheme == .dark ? 0.05 : 0.14),
+                Color.white.opacity(0),
+            ],
+            center: .topLeading, startRadius: 0, endRadius: 165
+        )
+    }
+
+    /// Faint shading along the bottom edge that gives the pane thickness.
+    private var depth: LinearGradient {
+        LinearGradient(
+            colors: [
+                Color.black.opacity(0),
+                Color.black.opacity(colorScheme == .dark ? 0.10 : 0.035),
+            ],
+            startPoint: .center, endPoint: .bottom
+        )
+    }
+
+    /// Top rim highlight that fades toward the middle, so the pane keeps a
+    /// crisp glass edge without a hard white outline.
+    private var rim: LinearGradient {
+        LinearGradient(
+            colors: [
+                Color.white.opacity(colorScheme == .dark ? 0.34 : 0.78),
+                Color.white.opacity(0),
+            ],
+            startPoint: .topLeading, endPoint: .center
+        )
+    }
 
     func body(content: Content) -> some View {
         content.background {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(reduceTransparency
-                    ? AnyShapeStyle(Color(nsColor: .controlBackgroundColor))
-                    : AnyShapeStyle(LinearGradient(
-                        colors: [Color.primary.opacity(0.045), Color.primary.opacity(0.022)],
-                        startPoint: .top, endPoint: .bottom
-                    )))
+            shape
+                .fill(baseFill)
                 .overlay {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.065), lineWidth: 0.75)
+                    if !reduceTransparency { shape.fill(depth) }
                 }
+                .overlay {
+                    if !reduceTransparency { shape.fill(sheen) }
+                }
+                .overlay { shape.strokeBorder(borderStyle, lineWidth: 1) }
+                .overlay { shape.strokeBorder(rim, lineWidth: 0.8) }
+                .shadow(
+                    color: Color.black.opacity(
+                        reduceTransparency ? 0 : (colorScheme == .dark ? 0.30 : 0.09)
+                    ),
+                    radius: 5, x: 0, y: 2
+                )
         }
     }
 }
 
 extension View {
-    func prismPanelCard(cornerRadius: CGFloat = 12) -> some View {
-        modifier(PrismPanelCard(cornerRadius: cornerRadius))
+    func prismPanelCard(
+        cornerRadius: CGFloat = 12, tint: Color? = nil, borderStrength: Double = 0.62
+    ) -> some View {
+        modifier(PrismPanelCard(
+            cornerRadius: cornerRadius, tint: tint, borderStrength: borderStrength
+        ))
     }
 }
 
@@ -153,10 +241,10 @@ struct PrismSectionDivider: View {
 
 /// Restrained grouped surface for the trend chart and its legend.
 struct PrismChartBackdrop: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    var tint: Color? = nil
 
     func body(content: Content) -> some View {
-        content.prismPanelCard(cornerRadius: 12)
+        content.prismPanelCard(cornerRadius: 12, tint: tint)
     }
 }
 

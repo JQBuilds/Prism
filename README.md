@@ -7,7 +7,17 @@ Prism 是一款原生 macOS 菜单栏应用，专注于两件相互独立、互�
 
 Prism 不是代理客户端，也不修改任何代理配置、系统代理、TUN、DNS、IPv6 或系统路由。所有测量、统计与历史存储均在本地完成，无云端遥测或追踪。
 
-> 当前发布候选版本：**Prism 1.2.7 (build 12)** · 目标仓库：`JQBuilds/Prism` · 架构：`arm64`
+> 当前发布候选版本：**Prism 1.2.8 (build 13)** · 目标仓库：`JQBuilds/Prism` · 架构：`arm64`
+
+---
+
+## 1.2.8 核心更新
+
+- **区块玻璃卡片与健康色边框**：每个区块（代理、服务、网络健康、延迟趋势、诊断横幅、交叉诊断）改为中性半透明玻璃卡片（顶部高光、镜面顶缘、底部厚度阴影与柔和投影），不再使用健康状态色填充；健康状态仅体现在 1 pt 渐变描边颜色上（正常绿、异常橙、离线/代理不可用红；健康区块在评分低于 75 / 50 时转为橙/红；诊断横幅按严重级别着色）。
+- **面板更紧凑**：区块间距 14 → 10 pt、区块内间距 8 → 6 pt、服务行高 44 → 40 pt，并收紧工具栏、滚动区、卡片与页脚的内边距，面板内容高度较 1.2.7 缩短约 90 pt。
+- **趋势图事件题注不再独占一行**：超时、失败/异常、路径切换的图例改为浮在图表右上角留白区的紧凑胶囊（仅存在对应事件时显示），下方仅保留三列服务图例；中英文与空图状态同步适配。
+- **面板玻璃更通透**：面板语义衬底不透明度由 0.76 调整为 0.70，让原生 Liquid Glass 外壳的材质更明显。
+- **保持 1.2.7 的文案精简与 1.2.6/1.2.5 的菜单栏、趋势图优化，以及既有网络、ICMP、图表与安全更新/回滚能力不变。**
 
 ---
 
@@ -131,8 +141,8 @@ rm -rf /tmp/Prism.iconset
 打包完成后会在 `dist/` 生成并校验以下交付物：
 
 - `dist/Prism.app`
-- `dist/Prism-1.2.7-macOS-arm64.dmg`
-- `dist/Prism-1.2.7-macOS-arm64.zip`
+- `dist/Prism-1.2.8-macOS-arm64.dmg`
+- `dist/Prism-1.2.8-macOS-arm64.zip`
 - `dist/SHA256SUMS.txt`
 
 验证校验和：
@@ -172,7 +182,7 @@ Prism-Public-Release/
 ├── Package.swift                  # SwiftPM 清单（Swift 6.2，macOS 26+）
 ├── README.md                      # 项目说明、更新与签名策略、构建与发布流程
 ├── Resources/
-│   ├── Info.plist                 # Bundle 配置（v1.2.7, build 12, JQBuilds/Prism）
+│   ├── Info.plist                 # Bundle 配置（v1.2.8, build 13, JQBuilds/Prism）
 │   └── AppIcon.icns               # 极简黑白几何三棱镜应用图标
 ├── Scripts/
 │   ├── GenerateAppIcon.swift      # 确定性矢量图标构建脚本（与 PrismBrandMark 同源几何）

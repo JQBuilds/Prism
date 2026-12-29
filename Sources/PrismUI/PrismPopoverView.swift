@@ -172,8 +172,8 @@ public struct PrismPopoverView: View {
                 ScrollView {
                     page(at: now)
                     .padding(.horizontal, 14)
-                    .padding(.top, 8)
-                    .padding(.bottom, 14)
+                    .padding(.top, 6)
+                    .padding(.bottom, 10)
                     .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
                         MainActor.assumeIsolated { heightReporter.updateScrollContentHeight(height) }
                     }
@@ -207,7 +207,7 @@ public struct PrismPopoverView: View {
             } else {
                 // Soft semantic scrim so Liquid Glass stays readable even over
                 // dark terminals in Light Mode or white pages in Dark Mode.
-                Color(nsColor: .windowBackgroundColor).opacity(0.76)
+                Color(nsColor: .windowBackgroundColor).opacity(0.70)
             }
         }
         .preferredColorScheme(PrismPresentation.colorScheme(for: model.settings.appearancePreference))
@@ -226,7 +226,7 @@ public struct PrismPopoverView: View {
         let count = model.providerSnapshots.values.reduce(0) {
             $0 + OfficialProviderReadout(snapshot: $1, now: now).currentIncidents.filter { !$0.isInformational }.count
         }
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 5) {
             if isVisualDemo || model.isVisualDemo {
                 Label(strings(.demo), systemImage: "eye")
                     .font(.system(size: 11, weight: .medium))
@@ -248,8 +248,8 @@ public struct PrismPopoverView: View {
             .controlSize(.small)
         }
         .padding(.horizontal, 14)
-        .padding(.top, 12)
-        .padding(.bottom, 4)
+        .padding(.top, 10)
+        .padding(.bottom, 2)
     }
 
     private func updateBanner(_ release: PrismReleaseInfo) -> some View {
@@ -300,7 +300,7 @@ public struct PrismPopoverView: View {
         let health = PrismHealthReadout(model: model, summary: summary)
         let diagnoses = crossDiagnosisLines
         let cross = PrismCrossDiagnosisSummary(lines: diagnoses, strings: strings)
-        return VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: 10) {
             proxySection(health: health, summary: summary)
             if let warning = health.warning {
                 PrismDiagnosticBanner(finding: warning)
@@ -308,9 +308,9 @@ public struct PrismPopoverView: View {
             if !diagnoses.isEmpty, !cross.isCompact {
                 crossDiagnosisSection(cross)
             }
-            services(summary: summary, now: now)
+            services(summary: summary, health: health, now: now)
             PrismHealthSection(health: health, icmp: model.icmpStatus, icmpScope: model.icmpScope)
-            LatencyTrendChartView(model: model, now: now)
+            LatencyTrendChartView(model: model, now: now, cardTint: health.cardTint)
             footer(at: now)
         }
     }
@@ -328,9 +328,10 @@ public struct PrismPopoverView: View {
     }
 
     private func crossDiagnosisSection(_ summary: PrismCrossDiagnosisSummary) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let tint = summary.details.map { crossTint(for: $0.diagnosis) }.first { $0 != .secondary } ?? .secondary
+        return VStack(alignment: .leading, spacing: 6) {
             PrismSectionTitle(title: strings.localized("交叉诊断", "Cross-diagnostics"))
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 7) {
                 ForEach(summary.details) { line in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Circle()
@@ -350,9 +351,9 @@ public struct PrismPopoverView: View {
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 9)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .prismPanelCard(cornerRadius: 10)
+            .prismPanelCard(cornerRadius: 10, tint: tint)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(strings.localized("交叉诊断", "Cross-diagnostics"))
@@ -435,7 +436,7 @@ public struct PrismPopoverView: View {
         } else {
             Color(nsColor: .systemOrange)
         }
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 PrismSectionTitle(title: strings(.sectionProxy))
                 Spacer(minLength: 4)
@@ -445,7 +446,7 @@ public struct PrismPopoverView: View {
                 )
                 .help(snapshot?.statusSummary ?? proxyConnection(snapshot))
             }
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 7) {
                     ZStack {
                         Circle().fill(health.tint.opacity(0.15)).frame(width: 18, height: 18)
@@ -495,9 +496,9 @@ public struct PrismPopoverView: View {
                 }
             }
             .padding(.horizontal, 11)
-            .padding(.vertical, 10)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .prismPanelCard()
+            .prismPanelCard(tint: health.tint)
         }
     }
 
@@ -514,8 +515,8 @@ public struct PrismPopoverView: View {
         return snapshot.sourceKind == .systemObservationDegraded ? strings(.unknown) : strings(.controllerDisconnected)
     }
 
-    private func services(summary: MenuBarSummary, now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private func services(summary: MenuBarSummary, health: PrismHealthReadout, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
             PrismSectionTitle(title: strings(.sectionServices))
             VStack(spacing: 0) {
                 ForEach(StatusProviderID.independentlyReported.map(\.relatedServiceID), id: \.self) { service in
@@ -547,8 +548,8 @@ public struct PrismPopoverView: View {
                     }
                 }
             }
-            .padding(.vertical, 3)
-            .prismPanelCard()
+            .padding(.vertical, 2)
+            .prismPanelCard(tint: health.tint)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(strings(.serviceList))
@@ -595,7 +596,7 @@ public struct PrismPopoverView: View {
                 .padding(.vertical, 2)
                 .background(Color.primary.opacity(0.04), in: Capsule())
             }
-            .padding(.top, 10)
+            .padding(.top, 8)
         }
         .font(.system(size: 10.5, weight: .medium))
         .foregroundStyle(.secondary)
@@ -708,7 +709,7 @@ private struct PrismServiceRow: View {
         let phrase = statusPhrase
         ZStack(alignment: .leading) {
             rowHitTarget(state: state, latency: latency, failureText: failureText, phrase: phrase)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: 40)
                 .padding(.horizontal, 4)
             HStack(spacing: 9) {
                 iconBadgeView
@@ -727,11 +728,11 @@ private struct PrismServiceRow: View {
                 rowChevron
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .frame(minHeight: 44)
+            .padding(.vertical, 4)
+            .frame(minHeight: 40)
         }
         .frame(maxWidth: .infinity)
-        .frame(minHeight: 44)
+        .frame(minHeight: 40)
         .onHover { hovered = $0 }
         .accessibilityElement(children: .contain)
     }
@@ -883,11 +884,11 @@ private struct PrismServiceRow: View {
         return Button(action: action) {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .fill(hovered || focused ? Color.primary.opacity(0.055) : Color.clear)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: 40)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: .infinity, minHeight: 44)
+        .frame(maxWidth: .infinity, minHeight: 40)
         .focused($focused)
         .accessibilityLabel(strings.service(service))
         .accessibilityValue(value)
@@ -1052,6 +1053,10 @@ private struct PrismHealthReadout {
         return nil
     }
 
+    /// Health-state color for the section's glass border: a low score overrides
+    /// the overall state tint so the card turns amber/red with the score.
+    var cardTint: Color { scoreTint ?? tint }
+
     var hasLocalAttention: Bool {
         warning != nil || state == .abnormal || (numericScore.map { $0 < 75 } ?? false)
     }
@@ -1085,7 +1090,7 @@ private struct PrismHealthSection: View {
     @Environment(\.prismStrings) private var strings
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 6) {
                 PrismSectionTitle(title: strings(.sectionHealth))
                 Spacer(minLength: 4)
@@ -1128,20 +1133,20 @@ private struct PrismHealthSection: View {
                     metric(.metricAlerts, String(health.anomalyCount))
                 }
                 .padding(.horizontal, 4)
-                .padding(.vertical, 8)
+                .padding(.vertical, 6)
                 PrismHairline().padding(.horizontal, 10).opacity(0.7)
                 PrismICMPReading(status: icmp, scope: icmpScope)
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 6)
             }
-            .prismPanelCard()
+            .prismPanelCard(tint: health.cardTint)
         }
     }
 
     private var metricDivider: some View {
         Rectangle()
             .fill(Color.primary.opacity(0.07))
-            .frame(width: 1, height: 27)
+            .frame(width: 1, height: 24)
             .padding(.top, 1)
             .accessibilityHidden(true)
     }
@@ -1197,16 +1202,9 @@ private struct PrismDiagnosticBanner: View {
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.vertical, 7)
             .contentShape(Rectangle())
-            .background {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(tint.opacity(0.075))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(tint.opacity(0.16), lineWidth: 0.75)
-                    }
-            }
+            .prismPanelCard(cornerRadius: 10, tint: tint, borderStrength: 0.8)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(strings(.diagnostic))
