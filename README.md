@@ -7,7 +7,16 @@ Prism 是一款原生 macOS 菜单栏应用，专注于两件相互独立、互�
 
 Prism 不是代理客户端，也不修改任何代理配置、系统代理、TUN、DNS、IPv6 或系统路由。所有测量、统计与历史存储均在本地完成，无云端遥测或追踪。
 
-> 当前发布候选版本：**Prism 1.2.6 (build 11)** · 目标仓库：`JQBuilds/Prism` · 架构：`arm64`
+> 当前发布候选版本：**Prism 1.2.7 (build 12)** · 目标仓库：`JQBuilds/Prism` · 架构：`arm64`
+
+---
+
+## 1.2.7 核心更新
+
+- **移除不专业的自述文案**：删除“本地 × 官方诊断 · 本地网络与官方状态均正常”及“本地可达但延迟偏高/需关注，官方状态正常”等紧凑话术；全部正常时不再显示该行，仅在存在异常时展示“交叉诊断 / Cross-diagnostics”卡片。
+- **面板区块视觉统一**：代理状态、服务列表、网络健康、诊断横幅、延迟趋势与页脚统一为轻量圆角卡片/胶囊体系，使用克制的渐变填充与细描边，保持 Liquid Glass 连续表面与紧凑布局。
+- **服务列表与健康区精修**：原生供应商图标更干净、行高与分隔线更规整、状态灯增加柔和底色圆环、名称/延迟/失败率层级更清晰；评分改为右侧胶囊标签，四项指标用细竖线分隔，ICMP 行独立呈现；页脚高频诊断开关收进轻量胶囊。
+- **保持 1.2.6 的菜单栏与趋势图优化，以及既有网络、ICMP、图表与安全更新/回滚能力不变。**
 
 ---
 
@@ -122,8 +131,8 @@ rm -rf /tmp/Prism.iconset
 打包完成后会在 `dist/` 生成并校验以下交付物：
 
 - `dist/Prism.app`
-- `dist/Prism-1.2.6-macOS-arm64.dmg`
-- `dist/Prism-1.2.6-macOS-arm64.zip`
+- `dist/Prism-1.2.7-macOS-arm64.dmg`
+- `dist/Prism-1.2.7-macOS-arm64.zip`
 - `dist/SHA256SUMS.txt`
 
 验证校验和：
@@ -163,7 +172,7 @@ Prism-Public-Release/
 ├── Package.swift                  # SwiftPM 清单（Swift 6.2，macOS 26+）
 ├── README.md                      # 项目说明、更新与签名策略、构建与发布流程
 ├── Resources/
-│   ├── Info.plist                 # Bundle 配置（v1.2.6, build 11, JQBuilds/Prism）
+│   ├── Info.plist                 # Bundle 配置（v1.2.7, build 12, JQBuilds/Prism）
 │   └── AppIcon.icns               # 极简黑白几何三棱镜应用图标
 ├── Scripts/
 │   ├── GenerateAppIcon.swift      # 确定性矢量图标构建脚本（与 PrismBrandMark 同源几何）
