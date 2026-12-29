@@ -7,7 +7,16 @@ Prism 是一款原生 macOS 菜单栏应用，专注于两件相互独立、互�
 
 Prism 不是代理客户端，也不修改任何代理配置、系统代理、TUN、DNS、IPv6 或系统路由。所有测量、统计与历史存储均在本地完成，无云端遥测或追踪。
 
-> 当前发布候选版本：**Prism 1.2.9 (build 14)** · 目标仓库：`JQBuilds/Prism` · 架构：`arm64`
+> 当前发布候选版本：**Prism 1.2.10 (build 15)** · 目标仓库：`JQBuilds/Prism` · 架构：`arm64`
+
+---
+
+## 1.2.10 核心更新
+
+- **紧急修复：切换时间窗导致闪退**：修复在延迟趋势的时间窗/服务筛选菜单中选择其他范围时可能触发的 AppKit 崩溃（`more Update Constraints passes than views`）。原实现使用 SwiftUI `Menu`（`NSPopUpButton`），选中新范围会改变菜单按钮标题宽度；当这一更新发生在 NSMenu 菜单跟踪期间时，SwiftUI 会在 AppKit 约束更新过程中重写内容尺寸约束并引发约束更新循环，导致进程被 AppKit 终止。
+- **筛选改为面板内下拉控件**：时间窗与服务筛选改为玻璃胶囊按钮 + 面板内下拉列表（选中项高亮并带勾选标记、点击空白处或再次点击按钮收起、胶囊宽度固定不随选中项抖动），不再创建 `NSMenu` / `NSPopUpButton`，移除该崩溃路径；支持中英文、减弱透明度与无障碍标签。
+- **回归测试**：新增断言概览面板视图树不再包含 `NSPopUpButton`，并覆盖全部时间窗往返切换的序列构建。
+- **保持 1.2.9 的事件题注位置、1.2.8 的区块玻璃卡片/健康色边框/紧凑排版，以及既有网络、ICMP、图表、菜单栏与安全更新/回滚能力不变。**
 
 ---
 
@@ -149,8 +158,8 @@ rm -rf /tmp/Prism.iconset
 打包完成后会在 `dist/` 生成并校验以下交付物：
 
 - `dist/Prism.app`
-- `dist/Prism-1.2.9-macOS-arm64.dmg`
-- `dist/Prism-1.2.9-macOS-arm64.zip`
+- `dist/Prism-1.2.10-macOS-arm64.dmg`
+- `dist/Prism-1.2.10-macOS-arm64.zip`
 - `dist/SHA256SUMS.txt`
 
 验证校验和：
@@ -190,7 +199,7 @@ Prism-Public-Release/
 ├── Package.swift                  # SwiftPM 清单（Swift 6.2，macOS 26+）
 ├── README.md                      # 项目说明、更新与签名策略、构建与发布流程
 ├── Resources/
-│   ├── Info.plist                 # Bundle 配置（v1.2.9, build 14, JQBuilds/Prism）
+│   ├── Info.plist                 # Bundle 配置（v1.2.10, build 15, JQBuilds/Prism）
 │   └── AppIcon.icns               # 极简黑白几何三棱镜应用图标
 ├── Scripts/
 │   ├── GenerateAppIcon.swift      # 确定性矢量图标构建脚本（与 PrismBrandMark 同源几何）
