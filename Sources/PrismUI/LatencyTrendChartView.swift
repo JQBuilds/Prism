@@ -159,11 +159,25 @@ public struct LatencyTrendChartView: View {
     @Environment(\.prismStrings) private var strings
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @PrismViewState private var openFilter: FilterKind?
+    @PrismViewState private var headerHeight: CGFloat = 24
+    @PrismViewState private var serviceButtonWidth: CGFloat = 0
 
     public init(model: PrismUIModel, now: Date = .now, cardTint: Color? = nil) {
         self.model = model
         self.now = now
         self.cardTint = cardTint
+    }
+
+    private enum FilterKind: Hashable {
+        case range
+        case service
+    }
+
+    private struct FilterOption: Identifiable {
+        let id: String
+        let title: String
+        let isSelected: Bool
     }
 
     public var body: some View {
@@ -177,26 +191,48 @@ public struct LatencyTrendChartView: View {
         let hasFailures = series.contains { !$0.issues.isEmpty }
         let hasSwitches = series.contains { !$0.nodeSwitches.isEmpty }
 
-        VStack(alignment: .leading, spacing: 6) {
-            // The event key sits right after the section title, out of the
-            // plot so it never covers the latency lines. Chinese labels are
-            // short enough to fit beside the title and menus; English falls
-            // back to the icon-only form with the same tooltip.
-            headerRow(range: range, selection: selection, enabled: enabled,
-                      hasFailures: hasFailures, hasSwitches: hasSwitches,
-                      labeledKey: !strings.isEnglish)
+        ZStack(alignment: .topTrailing) {
+            VStack(alignment: .leading, spacing: 6) {
+                // The event key sits right after the section title, out of the
+                // plot so it never covers the latency lines. Chinese labels are
+                // short enough to fit beside the title and filters; English falls
+                // back to the icon-only form with the same tooltip.
+                headerRow(range: range, selection: selection, enabled: enabled,
+                          hasFailures: hasFailures, hasSwitches: hasSwitches,
+                          labeledKey: !strings.isEnglish)
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
+                        MainActor.assumeIsolated { headerHeight = height }
+                    }
 
-            if series.allSatisfy({ $0.readings.isEmpty }) {
-                Text(strings(.chartEmpty))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 118)
-                    .modifier(PrismChartBackdrop(tint: cardTint))
-            } else {
-                PrismChartPlot(series: series, domain: domain, range: range, cardTint: cardTint)
-                    .id(ChartSelection(range: range, service: selection))
+                if series.allSatisfy({ $0.readings.isEmpty }) {
+                    Text(strings(.chartEmpty))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 118)
+                        .modifier(PrismChartBackdrop(tint: cardTint))
+                } else {
+                    PrismChartPlot(series: series, domain: domain, range: range, cardTint: cardTint)
+                        .id(ChartSelection(range: range, service: selection))
+                }
+            }
+
+            // Filter dropdowns render inside the panel instead of NSMenu: the
+            // native menu's NSPopUpButton changes its title width on selection,
+            // which during NSMenu tracking made AppKit abort with an update-
+            // constraints pass overflow.
+            if let openFilter {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { self.openFilter = nil }
+                    .accessibilityHidden(true)
+                filterDropdown(openFilter, range: range, selection: selection, enabled: enabled)
+                    .padding(.top, headerHeight + 4)
+                    .padding(.trailing, openFilter == .range ? serviceButtonWidth + 6 : 0)
             }
         }
+        .zIndex(2)
+        .onChange(of: range) { _, _ in openFilter = nil }
+        .onChange(of: selection) { _, _ in openFilter = nil }
     }
 
     private struct ChartSelection: Hashable {
@@ -205,7 +241,7 @@ public struct LatencyTrendChartView: View {
     }
 
     /// Section header: title, optional event key right after it, then the
-    /// range/service glass menus pinned to the trailing edge.
+    /// range/service filter capsules pinned to the trailing edge.
     @ViewBuilder
     private func headerRow(
         range: ChartTimeRange, selection: ServiceID?, enabled: [ServiceID],
@@ -219,20 +255,20 @@ public struct LatencyTrendChartView: View {
             Spacer(minLength: 4)
             GlassEffectContainer(spacing: 5) {
                 HStack(spacing: 6) {
-                    filterMenu(strings.range(range), label: strings(.range)) {
-                        Picker(strings(.range), selection: $model.selectedTimeRange) {
-                            ForEach(ChartTimeRange.allCases, id: \.self) { option in
-                                Text(strings.range(option)).tag(option)
-                            }
-                        }
-                    }
-                    filterMenu(selection.map(strings.service) ?? strings(.allServices), label: strings(.filter)) {
-                        Picker(strings(.filter), selection: $model.selectedChartService) {
-                            Text(strings(.allServices)).tag(nil as ServiceID?)
-                            ForEach(enabled, id: \.self) { service in
-                                Text(strings.service(service)).tag(Optional(service))
-                            }
-                        }
+                    filterButton(
+                        kind: .range,
+                        value: strings.range(range),
+                        label: strings(.range),
+                        reserves: ChartTimeRange.allCases.map { strings.range($0) }
+                    )
+                    filterButton(
+                        kind: .service,
+                        value: selection.map(strings.service) ?? strings(.allServices),
+                        label: strings(.filter),
+                        maxLabelWidth: 49
+                    )
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in
+                        MainActor.assumeIsolated { serviceButtonWidth = width }
                     }
                 }
             }
@@ -266,7 +302,7 @@ public struct LatencyTrendChartView: View {
         .imageScale(.small)
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
-        .padding(.horizontal, labeled ? 6 : 5)
+        .padding(.horizontal, labeled ? 5 : 5)
         .padding(.vertical, 2.5)
         .background(Color.primary.opacity(0.05), in: Capsule())
         .overlay { Capsule().strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5) }
@@ -275,27 +311,139 @@ public struct LatencyTrendChartView: View {
         .accessibilityLabel(strings(.chartMarkers))
     }
 
-    private func filterMenu<MenuContent: View>(
-        _ value: String, label: String, @ViewBuilder content: () -> MenuContent
+    /// Glass capsule that toggles the in-panel filter dropdown. `reserves`
+    /// lists every label of the menu so the capsule keeps a constant width
+    /// while the selected value changes.
+    private func filterButton(
+        kind: FilterKind, value: String, label: String,
+        reserves: [String] = [], maxLabelWidth: CGFloat? = nil
     ) -> some View {
-        Menu(content: content) {
-            Text(value)
-                .font(.system(size: 11, weight: .medium))
-                .lineLimit(1)
+        let isOpen = openFilter == kind
+        return Button {
+            openFilter = isOpen ? nil : kind
+        } label: {
+            HStack(spacing: 2) {
+                ZStack(alignment: .leading) {
+                    ForEach(reserves, id: \.self) { text in
+                        Text(text)
+                            .font(.system(size: 11, weight: .medium))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .hidden()
+                            .accessibilityHidden(true)
+                    }
+                    Text(value)
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .fixedSize(horizontal: maxLabelWidth == nil, vertical: false)
+                        .frame(width: maxLabelWidth, alignment: .leading)
+                }
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(isOpen ? 180 : 0))
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .contentShape(Capsule())
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.visible)
-        .fixedSize()
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
+        .buttonStyle(.plain)
         .background {
             if reduceTransparency {
-                Capsule().strokeBorder(.secondary, lineWidth: 1)
+                Capsule().fill(Color(nsColor: .controlBackgroundColor))
+            } else {
+                Capsule().fill(Color.primary.opacity(isOpen ? 0.09 : 0.055))
             }
+        }
+        .overlay {
+            Capsule().strokeBorder(
+                Color.primary.opacity(reduceTransparency ? 0.25 : (isOpen ? 0.16 : 0.07)),
+                lineWidth: reduceTransparency ? 1 : 0.5
+            )
         }
         .glassEffect(reduceTransparency ? .identity : .regular.interactive(!reduceMotion), in: Capsule())
         .accessibilityLabel(label)
         .accessibilityValue(value)
+    }
+
+    /// In-panel option list anchored under the active filter capsule.
+    private func filterDropdown(
+        _ kind: FilterKind, range: ChartTimeRange, selection: ServiceID?, enabled: [ServiceID]
+    ) -> some View {
+        let options: [FilterOption]
+        let width: CGFloat
+        switch kind {
+        case .range:
+            options = ChartTimeRange.allCases.map {
+                FilterOption(id: $0.rawValue, title: strings.range($0), isSelected: $0 == range)
+            }
+            width = 126
+        case .service:
+            options = [FilterOption(id: "all", title: strings(.allServices), isSelected: selection == nil)]
+                + enabled.map {
+                    FilterOption(id: $0.rawValue, title: strings.service($0), isSelected: selection == $0)
+                }
+            width = 152
+        }
+        return VStack(alignment: .leading, spacing: 1) {
+            ForEach(options) { option in
+                Button {
+                    select(kind, optionID: option.id)
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(option.title)
+                            .font(.system(size: 11.5, weight: option.isSelected ? .semibold : .regular))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        if option.isSelected {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(Color.accentColor)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .background {
+                        if option.isSelected {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(Color.primary.opacity(0.07))
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(option.title)
+                .accessibilityAddTraits(option.isSelected ? [.isButton, .isSelected] : .isButton)
+            }
+        }
+        .padding(4)
+        .frame(width: width)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.75)
+        }
+        .shadow(color: Color.black.opacity(0.20), radius: 10, x: 0, y: 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(kind == .range ? strings(.range) : strings(.filter))
+    }
+
+    private func select(_ kind: FilterKind, optionID: String) {
+        switch kind {
+        case .range:
+            if let newRange = ChartTimeRange(rawValue: optionID), model.selectedTimeRange != newRange {
+                model.selectedTimeRange = newRange
+            }
+        case .service:
+            let newService = optionID == "all" ? nil : ServiceID(rawValue: optionID)
+            if model.selectedChartService != newService {
+                model.selectedChartService = newService
+            }
+        }
+        openFilter = nil
     }
 }
 
