@@ -969,3 +969,84 @@ func aboutPageRendersSoftwareUpdateStates(language: InterfaceLanguagePreference)
     #expect(rightmost.midY < latency.midY)
     #expect(abs(rightmost.maxX - latency.maxX) <= 0.5)
 }
+
+@MainActor
+@Test(arguments: [
+    (InterfaceLanguagePreference.simplifiedChinese, AppearancePreference.light),
+    (.simplifiedChinese, .dark),
+    (.english, .light),
+    (.english, .dark),
+])
+func providerOverviewSparklinesUseWiderConsistentWidthAcrossEdgeCases(
+    language: InterfaceLanguagePreference,
+    appearance: AppearancePreference
+) {
+    // 1.6x-1.8x of the previous 50 pt width while keeping 16 pt height and 392 pt panel width.
+    #expect(PrismSparkline.rowWidth == 82)
+    #expect((80...90).contains(PrismSparkline.rowWidth))
+    #expect(PrismSparkline.rowHeight == 16)
+    #expect(PrismPresentation.popoverWidth == 392)
+
+    let now = Date()
+    let longNode = "超长本地化演示出口节点 · Tokyo-West-Edge-01 (Relay)"
+    let epoch = RouteEpochID()
+    var settings = AppSettings()
+    settings.interfaceLanguage = language
+    settings.appearancePreference = appearance
+    settings.enabledServices = [.chatgpt, .claude] // Gemini disabled to cover empty slot
+
+    let model = PrismUIModel(settings: settings)
+    model.recentSamples[.chatgpt] = []
+    model.recentSamples[.claude] = [
+        makeSample(service: .claude, endpointID: "claude.primary", epoch: epoch, latencyMs: 280, at: now.addingTimeInterval(-30)),
+        makeSample(service: .claude, endpointID: "claude.primary", epoch: epoch, latencyMs: 360, at: now.addingTimeInterval(-10)),
+    ]
+    model.serviceWindows = [
+        .chatgpt: makeWaitingWindow(service: .chatgpt),
+        .claude: makeWindow(service: .claude, endpointID: "claude.primary", latencyMs: 360, valid: 2, success: 2, lastSuccessAt: now),
+    ]
+    model.proxySnapshot = ProxySnapshot(
+        capturedAt: now, sourceKind: .mihomoUnixSocket, mode: .rule,
+        isControllerReachable: true, isProxyPortConfigured: true, primaryDisplayNode: longNode,
+        isMultiNodeSplit: true,
+        serviceRoutes: [
+            .chatgpt: ResolvedRoute(
+                serviceID: .chatgpt, routeEpochID: epoch, pathID: "p0",
+                displayNodeName: longNode, displayGroupChain: ["演示策略", longNode],
+                mode: .rule, sourceKind: .mihomoUnixSocket, evidenceLevel: .verifiedConnection,
+                isDirect: false, isMultiHop: false, resolvedAt: now
+            ),
+            .claude: ResolvedRoute(
+                serviceID: .claude, routeEpochID: epoch, pathID: "p1",
+                displayNodeName: longNode, displayGroupChain: ["演示策略", longNode],
+                mode: .rule, sourceKind: .mihomoUnixSocket, evidenceLevel: .verifiedConnection,
+                isDirect: false, isMultiHop: false, resolvedAt: now
+            ),
+        ],
+        statusSummary: "ok"
+    )
+    let component = ServiceComponent(
+        id: "chatgpt", providerID: .openai, groupID: "chatgpt",
+        displayName: "ChatGPT", officialName: "ChatGPT",
+        currentStatus: .degradedPerformance, dataSource: .officialStatuspageJSON
+    )
+    model.providerSnapshots[.openai] = StatusProviderSnapshot(
+        id: .openai, displayName: "OpenAI", officialURL: StatusProviderID.openai.officialURL,
+        statusSource: .officialStatuspageJSON, sourceConfidence: .componentLevelVerified,
+        overallStatus: .degradedPerformance,
+        productGroups: [ServiceProductGroup(id: "chatgpt", providerID: .openai, displayName: "ChatGPT",
+                                            components: [component], aggregateStatus: .degradedPerformance)],
+        lastValidatedAt: now, freshness: .fresh
+    )
+
+    let panelSize = CGSize(
+        width: PrismPresentation.popoverWidth,
+        height: PrismPresentation.defaultPopoverMaximumHeight
+    )
+    let host = NSHostingView(rootView: PrismPopoverView(model: model))
+    host.appearance = PrismPresentation.windowAppearance(for: appearance)
+    host.frame = NSRect(origin: .zero, size: panelSize)
+    host.layoutSubtreeIfNeeded()
+    #expect(host.bounds.width == PrismPresentation.popoverWidth)
+    #expect(host.fittingSize.height > 0)
+}

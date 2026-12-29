@@ -699,7 +699,7 @@ private struct PrismServiceRow: View {
                         Color.clear
                     }
                 }
-                .frame(width: 50, height: 16)
+                .frame(width: PrismSparkline.rowWidth, height: PrismSparkline.rowHeight)
                 .allowsHitTesting(false)
                 latencyColumn(latency: latency, failureText: failureText, phrase: phrase)
                 statusDot(state)
@@ -733,25 +733,42 @@ private struct PrismServiceRow: View {
     }
 
     private func nameColumn(stateText: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            titleLine
-            subtitleLine(stateText: stateText)
-                .allowsHitTesting(false)
+        Group {
+            if let officialBadge, let onJumpOfficial {
+                ViewThatFits(in: .horizontal) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 5) {
+                            serviceTitle
+                                .fixedSize(horizontal: true, vertical: false)
+                            officialBadgeButton(officialBadge, action: onJumpOfficial)
+                        }
+                        subtitleLine(stateText: stateText)
+                            .allowsHitTesting(false)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        serviceTitle
+                        officialBadgeButton(officialBadge, action: onJumpOfficial)
+                        subtitleLine(stateText: stateText)
+                            .allowsHitTesting(false)
+                    }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    serviceTitle
+                    subtitleLine(stateText: stateText)
+                        .allowsHitTesting(false)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var titleLine: some View {
-        HStack(spacing: 5) {
-            Text(strings.service(service))
-                .font(.system(size: 13, weight: .medium))
-                .lineLimit(1)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            if let officialBadge, let onJumpOfficial {
-                officialBadgeButton(officialBadge, action: onJumpOfficial)
-            }
-        }
+    private var serviceTitle: some View {
+        Text(strings.service(service))
+            .font(.system(size: 13, weight: .medium))
+            .lineLimit(1)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder

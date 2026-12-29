@@ -574,6 +574,9 @@ private struct PrismChartHoverOverlay: View {
 }
 
 struct PrismSparkline: View, @MainActor Equatable {
+    static let rowWidth: CGFloat = 82
+    static let rowHeight: CGFloat = 16
+
     let series: PrismPlotSeries
     let domain: ClosedRange<Date>
     @Environment(\.colorSchemeContrast) private var contrast

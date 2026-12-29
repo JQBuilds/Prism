@@ -7,7 +7,15 @@ Prism 是一款原生 macOS 菜单栏应用，专注于两件相互独立、互�
 
 Prism 不是代理客户端，也不修改任何代理配置、系统代理、TUN、DNS、IPv6 或系统路由。所有测量、统计与历史存储均在本地完成，无云端遥测或追踪。
 
-> 当前发布候选版本：**Prism 1.2.4 (build 9)** · 目标仓库：`JQBuilds/Prism` · 架构：`arm64`
+> 当前发布候选版本：**Prism 1.2.5 (build 10)** · 目标仓库：`JQBuilds/Prism` · 架构：`arm64`
+
+---
+
+## 1.2.5 核心更新
+
+- **加宽服务概览迷你趋势线**：将 ChatGPT、Claude、Gemini 等服务概览行中的彩色延迟迷你趋势线宽度由 `50 pt` 调整为 `82 pt`（绘图宽度约 `1.76×`、组件宽度约 `1.64×`），充分利用服务名与右侧延迟指标之间的留白，让短时波动、缺口断点与最新点更易辨认。
+- **保持原有视觉契约**：迷你趋势线高度（`16 pt`）、描边粗细、柔和渐变、最新点光晕、数据语义、面板宽度（`392 pt`）、字号层级及右侧延迟/状态对齐保持不变，并为所有同类服务行与无样本/停用槽位统一使用相同宽度。
+- **窄宽度与官方徽章兼容**：当同时存在官方状态徽章或超长本地化节点名称且单行无法完整容纳服务名时，自动将官方徽章与副标题分行排版，避免文字裁切、省略号堆叠或与迷你趋势线重叠；新增浅色/深色、中英文与边界样本回归测试。
 
 ---
 
@@ -105,8 +113,8 @@ rm -rf /tmp/Prism.iconset
 打包完成后会在 `dist/` 生成并校验以下交付物：
 
 - `dist/Prism.app`
-- `dist/Prism-1.2.4-macOS-arm64.dmg`
-- `dist/Prism-1.2.4-macOS-arm64.zip`
+- `dist/Prism-1.2.5-macOS-arm64.dmg`
+- `dist/Prism-1.2.5-macOS-arm64.zip`
 - `dist/SHA256SUMS.txt`
 
 验证校验和：
@@ -146,7 +154,7 @@ Prism-Public-Release/
 ├── Package.swift                  # SwiftPM 清单（Swift 6.2，macOS 26+）
 ├── README.md                      # 项目说明、更新与签名策略、构建与发布流程
 ├── Resources/
-│   ├── Info.plist                 # Bundle 配置（v1.2.4, build 9, JQBuilds/Prism）
+│   ├── Info.plist                 # Bundle 配置（v1.2.5, build 10, JQBuilds/Prism）
 │   └── AppIcon.icns               # 极简黑白几何三棱镜应用图标
 ├── Scripts/
 │   ├── GenerateAppIcon.swift      # 确定性矢量图标构建脚本（与 PrismBrandMark 同源几何）
