@@ -26,7 +26,7 @@ struct PrismStrings: Sendable {
         static let metricJitter = Entry(zh: "抖动", en: "Jitter")
         static let metricLoss = Entry(zh: "失败率", en: "Loss")
         static let metricUptime = Entry(zh: "可用率", en: "Uptime")
-        static let metricAlerts = Entry(zh: "异常", en: "Alerts")
+        static let metricAlerts = Entry(zh: "异常服务", en: "Affected")
         static let lossShort = Entry(zh: "%@ 失败", en: "%@ loss")
         static let officialDegraded = Entry(zh: "官方降级", en: "Degraded")
         static let officialOutage = Entry(zh: "官方异常", en: "Outage")

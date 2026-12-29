@@ -141,21 +141,24 @@ struct PrismICMPReading: View {
         return strings(scope == .verifiedEntry ? .icmpScopeVerified : .icmpScopeConfigured)
     }
 
-    private var reading: (String, String) {
+    private var reading: (String, String, Color?) {
         switch status {
         case let .available(_, loss, _, samples, _):
             if loss.isFinite, (0...1).contains(loss), samples >= IcmpLinkStatus.minimumSampleCount {
                 let note = scopeLabel.map {
                     strings(.icmpSamplesWithScope, String(samples), $0)
                 } ?? strings(.icmpSamples, String(samples))
-                return (PrismFormat.percent(loss), note)
+                let tint: Color? = if loss >= 0.2 { Color(nsColor: .systemRed) }
+                else if loss >= 0.1 { Color(nsColor: .systemOrange) }
+                else { nil }
+                return (PrismFormat.percent(loss), note, tint)
             }
-            return (strings(.icmpValue), strings(.insufficient))
+            return (strings(.icmpValue), strings(.insufficient), nil)
         case let .sampling(_, samples, minimum):
             if let scopeLabel {
-                return (strings(.icmpValue), strings(.icmpSamplingWithScope, String(samples), String(minimum), scopeLabel))
+                return (strings(.icmpValue), strings(.icmpSamplingWithScope, String(samples), String(minimum), scopeLabel), nil)
             }
-            return (strings(.icmpValue), strings(.samplingProgress, String(samples), String(minimum)))
+            return (strings(.icmpValue), strings(.samplingProgress, String(samples), String(minimum)), nil)
         case let .unavailable(reason):
             let label: PrismStrings.Entry = switch reason {
             case .disabled: .icmpDisabled
@@ -170,12 +173,12 @@ struct PrismICMPReading: View {
             case .icmpFilteredOrRateLimited: .icmpFiltered
             case .localOffline: .offline
             }
-            return (strings(.icmpValue), strings(label))
+            return (strings(.icmpValue), strings(label), nil)
         }
     }
 
     var body: some View {
-        let (value, note) = reading
+        let (value, note, valueColor) = reading
         // Left label, right value column: aligned with `PrismKeyValueRow`.
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(strings(.icmpLoss))
@@ -186,6 +189,7 @@ struct PrismICMPReading: View {
                 Text(value)
                     .monospacedDigit()
                     .fontWeight(.medium)
+                    .foregroundStyle(valueColor ?? .primary)
                 Text(note)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)

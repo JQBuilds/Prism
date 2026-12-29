@@ -58,7 +58,12 @@ struct PrismCrossDiagnosisSummary: Equatable {
     let compactSummary: String
     let details: [PrismCrossDiagnosisLine]
 
-    init(lines: [PrismCrossDiagnosisLine], strings: PrismStrings) {
+    init(
+        lines: [PrismCrossDiagnosisLine],
+        strings: PrismStrings,
+        localWarning: DiagnosticFinding? = nil,
+        isLocalDegraded: Bool = false
+    ) {
         let displayedServices = StatusProviderID.independentlyReported.map(\.relatedServiceID)
         let ordered = displayedServices.compactMap { service in
             lines.first { $0.service == service }
@@ -67,10 +72,22 @@ struct PrismCrossDiagnosisSummary: Equatable {
         if ordered.count == displayedServices.count, anomalies.isEmpty {
             isCompact = true
             details = []
-            compactSummary = strings.localized(
-                "本地网络与官方状态均正常",
-                "Local network and official status are healthy"
-            )
+            if localWarning?.code == "sharedLinkCongestion" {
+                compactSummary = strings.localized(
+                    "本地可达但延迟偏高，官方状态正常",
+                    "High latency; official status healthy"
+                )
+            } else if localWarning != nil || isLocalDegraded {
+                compactSummary = strings.localized(
+                    "本地可达但需关注，官方状态正常",
+                    "Local warning; official status healthy"
+                )
+            } else {
+                compactSummary = strings.localized(
+                    "本地网络与官方状态均正常",
+                    "Local network and official status are healthy"
+                )
+            }
         } else {
             isCompact = false
             compactSummary = ""
@@ -208,7 +225,13 @@ public struct PrismPopoverView: View {
         .frame(width: PrismPresentation.popoverWidth)
         .frame(maxHeight: .infinity, alignment: .top)
         .background {
-            if reduceTransparency { Color(nsColor: .windowBackgroundColor) }
+            if reduceTransparency {
+                Color(nsColor: .windowBackgroundColor)
+            } else {
+                // Soft semantic scrim so Liquid Glass stays readable even over
+                // dark terminals in Light Mode or white pages in Dark Mode.
+                Color(nsColor: .windowBackgroundColor).opacity(0.76)
+            }
         }
         .preferredColorScheme(PrismPresentation.colorScheme(for: model.settings.appearancePreference))
         .environment(\.prismStrings, PrismStrings(language: model.effectiveLanguage))
@@ -307,7 +330,7 @@ public struct PrismPopoverView: View {
             }
             if !diagnoses.isEmpty {
                 PrismSectionDivider()
-                crossDiagnosisSection(diagnoses)
+                crossDiagnosisSection(diagnoses, health: health)
             }
             PrismSectionDivider()
             services(summary: summary, now: now)
@@ -333,8 +356,13 @@ public struct PrismPopoverView: View {
     }
 
     @ViewBuilder
-    private func crossDiagnosisSection(_ lines: [PrismCrossDiagnosisLine]) -> some View {
-        let summary = PrismCrossDiagnosisSummary(lines: lines, strings: strings)
+    private func crossDiagnosisSection(_ lines: [PrismCrossDiagnosisLine], health: PrismHealthReadout) -> some View {
+        let summary = PrismCrossDiagnosisSummary(
+            lines: lines,
+            strings: strings,
+            localWarning: health.warning,
+            isLocalDegraded: health.hasLocalAttention
+        )
         if summary.isCompact {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(strings.localized("本地 × 官方诊断", "Local × official diagnosis"))
@@ -998,19 +1026,38 @@ private struct PrismHealthReadout {
         return measured.reduce(0) { $0 + $1.0 * Double($1.1) } / Double(pairs)
     }
 
-    func score(_ strings: PrismStrings) -> String {
+    var numericScore: Int? {
         switch state {
-        case .offline, .proxyUnavailable: return strings(.scoreUnavailable)
-        case .noServices: return strings(.noData)
+        case .offline, .proxyUnavailable, .noServices: return nil
         default: break
         }
         let scores = windows.compactMap { window -> Int? in
             guard !window.isStale, case let .scored(score, _, _, _) = window.scoreState else { return nil }
             return score
         }
-        if !scores.isEmpty {
-            let average = Double(scores.reduce(0, +)) / Double(scores.count)
-            return "\(Int(average.rounded()))/100"
+        guard !scores.isEmpty else { return nil }
+        return Int((Double(scores.reduce(0, +)) / Double(scores.count)).rounded())
+    }
+
+    var scoreTint: Color? {
+        guard let value = numericScore else { return nil }
+        if value < 50 { return Color(nsColor: .systemRed) }
+        if value < 75 { return Color(nsColor: .systemOrange) }
+        return nil
+    }
+
+    var hasLocalAttention: Bool {
+        warning != nil || state == .abnormal || (numericScore.map { $0 < 75 } ?? false)
+    }
+
+    func score(_ strings: PrismStrings) -> String {
+        switch state {
+        case .offline, .proxyUnavailable: return strings(.scoreUnavailable)
+        case .noServices: return strings(.noData)
+        default: break
+        }
+        if let numericScore {
+            return "\(numericScore)/100"
         }
         let counts = windows.compactMap { window -> Int? in
             guard case let .sampling(collected, _) = window.scoreState else { return nil }
@@ -1042,6 +1089,7 @@ private struct PrismHealthSection: View {
                 Text(health.score(strings))
                     .font(.system(size: 13, weight: .medium))
                     .monospacedDigit()
+                    .foregroundStyle(health.scoreTint ?? .primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                 Button(strings(.scoreHelp), systemImage: "questionmark.circle") { showFormula.toggle() }

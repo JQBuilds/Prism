@@ -968,6 +968,18 @@ func aboutPageRendersSoftwareUpdateStates(language: InterfaceLanguagePreference)
     let rightmost = try #require(a.dotFrames.last)
     #expect(rightmost.midY < latency.midY)
     #expect(abs(rightmost.maxX - latency.maxX) <= 0.5)
+    #expect(rightmost.minY >= 3.0)
+    #expect(latency.maxY <= 22.0)
+
+    let tall = PrismMenuBarLayoutEngine.measure(configuration: config, tier: .fourDigits, dotCount: 3, height: 24)
+    let tallLatency = try #require(tall.latencyFrame)
+    let tallDot = try #require(tall.dotFrames.last)
+    #expect(tallDot.minY >= 4.0)
+    #expect(tallDot.maxY <= tallLatency.minY + 0.5)
+    #expect(tallLatency.maxY <= 24.0)
+
+    #expect(PrismStrings(language: .simplifiedChinese)(.metricAlerts) == "异常服务")
+    #expect(PrismStrings(language: .english)(.metricAlerts) == "Affected")
 }
 
 @MainActor

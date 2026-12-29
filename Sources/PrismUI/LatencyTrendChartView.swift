@@ -254,7 +254,7 @@ private struct PrismChartPlot: View {
 
     private var hasFailures: Bool { series.contains { !$0.issues.isEmpty } }
     private var hasSwitches: Bool { series.contains { !$0.nodeSwitches.isEmpty } }
-    private var yMinimum: Double { hasFailures ? -yMaximum * 0.15 : 0 }
+    private var yMinimum: Double { hasFailures ? -yMaximum * 0.20 : 0 }
     private var lineWidth: CGFloat { contrast == .increased ? 2.4 : 1.9 }
     private var chartHeight: CGFloat { 148 }
 
@@ -331,8 +331,8 @@ private struct PrismChartPlot: View {
                     }
                     ForEach(item.issues, id: \.timestamp) { event in
                         PointMark(x: timeValue(event.timestamp), y: latencyValue(eventLane(item.id)))
-                            .foregroundStyle(item.id.prismColor)
-                            .symbol { eventImage(event.kind).font(.system(size: 7.5, weight: .bold)) }
+                            .foregroundStyle(item.id.prismColor.opacity(0.85))
+                            .symbol { eventImage(event.kind).font(.system(size: 6.5, weight: .bold)) }
                             .accessibilityLabel(item.label(for: event, strings: strings))
                             .accessibilityValue(strings.date(event.timestamp))
                     }
@@ -346,9 +346,9 @@ private struct PrismChartPlot: View {
             .chartXAxis {
                 AxisMarks(preset: .aligned, values: .automatic(desiredCount: 4)) { mark in
                     AxisGridLine(stroke: StrokeStyle(lineWidth: 1, dash: [2, 4]))
-                        .foregroundStyle(Color.primary.opacity(0.045))
+                        .foregroundStyle(Color.primary.opacity(0.07))
                     AxisTick(length: 3, stroke: StrokeStyle(lineWidth: 1))
-                        .foregroundStyle(Color.primary.opacity(0.16))
+                        .foregroundStyle(Color.primary.opacity(0.24))
                     AxisValueLabel {
                         if let date = mark.as(Date.self) {
                             Text(date.formatted(axisDateStyle))
@@ -365,7 +365,7 @@ private struct PrismChartPlot: View {
                 AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { mark in
                     if let value = mark.as(Double.self), value >= 0 {
                         AxisGridLine(stroke: StrokeStyle(lineWidth: 1, dash: value == 0 ? [] : [2, 3]))
-                            .foregroundStyle(Color.primary.opacity(value == 0 ? 0.11 : 0.055))
+                            .foregroundStyle(Color.primary.opacity(value == 0 ? 0.16 : 0.08))
                         AxisValueLabel {
                             Text(PrismFormat.milliseconds(value))
                                 .font(.system(size: 10, weight: .medium))
@@ -381,34 +381,7 @@ private struct PrismChartPlot: View {
             .frame(height: chartHeight)
             .accessibilityLabel(strings(.trend))
 
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: series.count == 1 ? 200 : 142), spacing: 7, alignment: .leading)],
-                alignment: .leading, spacing: 7
-            ) {
-                ForEach(series) { item in
-                    HStack(spacing: 6) {
-                        legendSwatch(for: item.id)
-                        Text(strings.service(item.id))
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        Spacer(minLength: 3)
-                        Text(item.trend.latestLatencyMs.map { PrismFormat.milliseconds($0) } ?? strings(.noData))
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 4.5)
-                    .background {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(Color.primary.opacity(contrast == .increased ? 0.07 : 0.04))
-                    }
-                    .help(item.trend.peakLatencyMs.map { strings(.chartPeak, PrismFormat.milliseconds($0)) } ?? strings(.noSamples))
-                    .accessibilityElement(children: .combine)
-                }
-            }
+            legendGrid
 
             if hasFailures || hasSwitches {
                 HStack(spacing: 12) {
@@ -432,7 +405,70 @@ private struct PrismChartPlot: View {
         .modifier(PrismChartBackdrop())
     }
 
-    private func legendSwatch(for service: ServiceID) -> some View {
+    @ViewBuilder
+    private var legendGrid: some View {
+        if series.count == 3 {
+            // Three equal compact two-line chips eliminate the orphan second row.
+            HStack(spacing: 6) {
+                ForEach(series) { item in
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 5) {
+                            legendSwatch(for: item.id, width: 16)
+                            Text(strings.service(item.id))
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Text(item.trend.latestLatencyMs.map { PrismFormat.milliseconds($0) } ?? strings(.noData))
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background { legendChipBackdrop }
+                    .help(item.trend.peakLatencyMs.map { strings(.chartPeak, PrismFormat.milliseconds($0)) } ?? strings(.noSamples))
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        } else {
+            let columns = series.count == 1
+                ? [GridItem(.flexible(), spacing: 7, alignment: .leading)]
+                : [GridItem(.flexible(), spacing: 7, alignment: .leading),
+                   GridItem(.flexible(), spacing: 7, alignment: .leading)]
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
+                ForEach(series) { item in
+                    HStack(spacing: 6) {
+                        legendSwatch(for: item.id)
+                        Text(strings.service(item.id))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer(minLength: 3)
+                        Text(item.trend.latestLatencyMs.map { PrismFormat.milliseconds($0) } ?? strings(.noData))
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4.5)
+                    .background { legendChipBackdrop }
+                    .help(item.trend.peakLatencyMs.map { strings(.chartPeak, PrismFormat.milliseconds($0)) } ?? strings(.noSamples))
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+
+    private var legendChipBackdrop: some View {
+        RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .fill(Color.primary.opacity(contrast == .increased ? 0.08 : 0.045))
+    }
+
+    private func legendSwatch(for service: ServiceID, width: CGFloat = 20) -> some View {
         Canvas { context, size in
             var line = Path()
             line.move(to: CGPoint(x: 1, y: size.height / 2))
@@ -444,7 +480,7 @@ private struct PrismChartPlot: View {
             let dot = Path(ellipseIn: CGRect(x: size.width - 6, y: size.height / 2 - 2.5, width: 5, height: 5))
             context.fill(dot, with: .color(service.prismColor))
         }
-        .frame(width: 20, height: 8)
+        .frame(width: width, height: 8)
         .accessibilityHidden(true)
     }
 
@@ -458,7 +494,7 @@ private struct PrismChartPlot: View {
 
     private func eventLane(_ service: ServiceID) -> Double {
         let index = series.firstIndex { $0.id == service } ?? 0
-        return -yMaximum * (0.034 + Double(index) * 0.034)
+        return -yMaximum * (0.048 + Double(index) * 0.052)
     }
 
     private func eventImage(_ kind: TrendChartEventKind) -> Image {

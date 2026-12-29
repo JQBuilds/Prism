@@ -305,6 +305,29 @@ private final class RefreshProbe: @unchecked Sendable {
     #expect(summary.details.isEmpty)
     #expect(summary.compactSummary == "本地网络与官方状态均正常")
     #expect(!summary.compactSummary.contains("官方未报告异常"))
+
+    let congestion = DiagnosticFinding(
+        code: "sharedLinkCongestion", severity: .warning,
+        title: "多个服务延迟同时升高", detail: "detail",
+        affectedServices: [.chatgpt, .claude, .gemini], evidenceSummary: "elevated=3/3"
+    )
+    let zhCongestion = PrismCrossDiagnosisSummary(
+        lines: lines, strings: strings, localWarning: congestion, isLocalDegraded: true
+    )
+    #expect(zhCongestion.isCompact)
+    #expect(zhCongestion.compactSummary == "本地可达但延迟偏高，官方状态正常")
+    #expect(!zhCongestion.compactSummary.contains("均正常"))
+
+    let enStrings = PrismStrings(language: .english)
+    let enCongestion = PrismCrossDiagnosisSummary(
+        lines: lines, strings: enStrings, localWarning: congestion, isLocalDegraded: true
+    )
+    #expect(enCongestion.compactSummary == "High latency; official status healthy")
+
+    let degradedOnly = PrismCrossDiagnosisSummary(
+        lines: lines, strings: strings, localWarning: nil, isLocalDegraded: true
+    )
+    #expect(degradedOnly.compactSummary == "本地可达但需关注，官方状态正常")
 }
 
 @Test func crossDiagnosisSummaryExpandsOnlyAffectedServices() {
