@@ -137,16 +137,22 @@ public actor ProbeScheduler {
         dispatch()
     }
 
-    /// Start a new cycle with the usual concurrency, spacing and 429 backoff.
-    public func refreshNow() {
-        guard !isPaused, !isSleeping, path?.isOnline != false else { return }
+    /// Start a new cycle immediately for every idle job, honouring concurrency
+    /// and 429 backoff. Returns the services that were actually kicked so the
+    /// caller can show a "refreshing" state only for them (in-flight jobs are
+    /// already probing and cooling-down jobs must not be hammered).
+    @discardableResult
+    public func refreshNow() -> Set<ServiceID> {
+        guard !isPaused, !isSleeping, path?.isOnline != false else { return [] }
         let now = ContinuousClock.now
         nextStart = now
         manualCycle = Set(jobs.keys.filter {
             flights[$0.service] == nil && (cooldowns[$0.service]?.until ?? now) <= now
         })
+        let kicked = Set(manualCycle.map(\.service))
         for key in manualCycle { due[key] = now }
         dispatch()
+        return kicked
     }
 
     /// Consume NetworkPathObserver.updates and supply the route-refresh callback
@@ -302,7 +308,9 @@ public actor ProbeScheduler {
         if coldStartKeys.remove(key) != nil {
             delay = firstRoundSpacing
         } else if manualCycle.remove(key) != nil {
-            delay = .milliseconds(500)
+            // An explicit refresh launches as soon as a slot frees up (the
+            // capacity cap still bounds concurrency); no extra stagger.
+            delay = .zero
         } else {
             delay = spacing
         }

@@ -83,6 +83,8 @@ final class PrismMonitorCoordinator {
     private var refreshTimeout: Task<Void, Never>?
     private var highFrequencyExpiry: Task<Void, Never>?
     private var countdownTask: Task<Void, Never>?
+    private var openRefreshTask: Task<Void, Never>?
+    private var lastOpenRefreshAt = Date.distantPast
     private var icmpLoop: Task<Void, Never>?
     private var manualRuns: [ServiceID: (id: UUID, task: Task<Void, Never>)] = [:]
 
@@ -179,7 +181,8 @@ final class PrismMonitorCoordinator {
         pathObserver?.cancel()
         for observer in workspaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         workspaceObservers.removeAll()
-        let pending = streams + [reconcileTask, wakeTask, refreshTimeout, highFrequencyExpiry, countdownTask, icmpLoop,
+        let pending = streams + [reconcileTask, wakeTask, refreshTimeout, highFrequencyExpiry, countdownTask,
+                                 openRefreshTask, icmpLoop,
                                  officialPollingTask, officialHistoryTask, officialRefreshTask, updateTask?.task].compactMap { $0 }
         for task in pending { task.cancel() }
         cancelManual()
@@ -197,13 +200,48 @@ final class PrismMonitorCoordinator {
         if expanded {
             publishChart()
             updateCountdown()
+            refreshForOpenedPanel()
         } else {
             countdownTask?.cancel()
             countdownTask = nil
+            requestReconcile(snapshot: false)
         }
         updateInspectorPolling()
-        requestReconcile(snapshot: false)
         officialTabChanged()
+    }
+
+    /// Opening the panel must feel live. Reconcile only shortens the cadence
+    /// (collapsed 60 s → expanded 15 s), but existing jobs keep a due time up to
+    /// 15 s after their last launch; waiting for it left the panel showing
+    /// data that could be up to a minute old until the user pressed Refresh.
+    /// Kick every idle job immediately, then reconcile the fresh controller
+    /// snapshot and expanded cadence in parallel. Throttled so rapid open/close
+    /// toggles cannot fire extra probe rounds.
+    private func refreshForOpenedPanel() {
+        guard canProbe, !model.settings.enabledServices.isEmpty else {
+            requestReconcile(snapshot: false)
+            return
+        }
+        guard openRefreshTask == nil else { return }
+        let now = Date.now
+        guard now.timeIntervalSince(lastOpenRefreshAt) >= 2 else {
+            requestReconcile(snapshot: false)
+            return
+        }
+        lastOpenRefreshAt = now
+        openRefreshTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.openRefreshTask = nil }
+            // Kick idle jobs first so a slow controller read can never delay
+            // the first fresh readings; show the checking state meanwhile.
+            let kicked = await self.scheduler?.refreshNow() ?? []
+            self.beginRefreshing(kicked)
+            await self.refreshRoutes()
+            // If the controller snapshot fetch failed, the jobs still carry the
+            // collapsed interval; reconcile against the cached snapshot so the
+            // expanded cadence takes effect without another controller read.
+            self.requestReconcile(snapshot: false)
+        }
     }
 
     /// Snapshot cadence for the local controller endpoints. Paused monitoring is
@@ -333,6 +371,7 @@ final class PrismMonitorCoordinator {
         notifications.routeChanged(service: service, confirmed: false)
         await scheduler?.invalidateRoute(for: service, epoch: event.previousEpochID)
         cancelManual(service)
+        if refreshingServices.remove(service) != nil, refreshingServices.isEmpty { stopRefreshing() }
         await resetICMP()
         requestReconcile(snapshot: true)
         didUpdate?()
@@ -687,14 +726,23 @@ extension PrismMonitorCoordinator {
             guard let self else { return }
             await self.refreshRoutes()
             guard self.canProbe, !self.jobs.isEmpty else { return }
-            self.refreshingServices = Set(self.jobs.keys)
-            self.model.isRefreshing = true
-            self.refreshTimeout?.cancel()
-            self.refreshTimeout = Task { [weak self] in
-                do { try await Task.sleep(for: .seconds(30)) } catch { return }
-                self?.stopRefreshing()
-            }
-            await self.scheduler?.refreshNow()
+            let kicked = await self.scheduler?.refreshNow() ?? []
+            self.beginRefreshing(kicked)
+        }
+    }
+
+    /// Marks the services of an explicit refresh round as refreshing so the
+    /// header shows the checking state and the safety timeout only covers
+    /// services that were actually kicked (cooling-down or in-flight jobs are
+    /// not counted, otherwise the state would linger).
+    private func beginRefreshing(_ services: Set<ServiceID>, timeout: Duration = .seconds(25)) {
+        guard !services.isEmpty else { return }
+        refreshingServices.formUnion(services)
+        if !model.isRefreshing { model.isRefreshing = true }
+        refreshTimeout?.cancel()
+        refreshTimeout = Task { [weak self] in
+            do { try await Task.sleep(for: timeout) } catch { return }
+            self?.stopRefreshing()
         }
     }
 
